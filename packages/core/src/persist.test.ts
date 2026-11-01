@@ -52,6 +52,20 @@ function structure(state: AppState) {
 }
 
 describe('round trip', () => {
+  it('persists workspace-local Claude consent without opting other workspaces in', () => {
+    const before = bigState()
+    before.workspaces.get('w1')!.claudeMods = true
+    const { state } = restoreState(serializeState(before))
+    expect(state.workspaces.get('w1')?.claudeMods).toBe(true)
+    expect(state.orderedWorkspaces().slice(1).every((workspace) => !workspace.claudeMods)).toBe(true)
+  })
+
+  it.each([undefined, null, 'true', 1, {}, false])('never infers consent from %j in old or damaged snapshots', (value) => {
+    const document = JSON.parse(JSON.stringify(serializeState(bigState())))
+    document.workspaces[0].claudeMods = value
+    expect(restoreState(document).state.workspaces.get('w1')?.claudeMods).toBe(false)
+  })
+
   it('restores a 3-workspace, 8-pane arrangement exactly', () => {
     const before = bigState()
     expect(before.workspaces.size).toBe(3)

@@ -22,7 +22,7 @@
 
 import { THEMES, type ThemeDefinition } from '@leap-chorus/core'
 import { ScreenBuffer, truncate, type Rect, type Style } from '@leap-chorus/tui'
-import type { IntegrationRecord } from '@leap-chorus/protocol'
+import type { ClaudeModsStatus, IntegrationRecord } from '@leap-chorus/protocol'
 import type { Palette } from './chrome.js'
 
 /**
@@ -73,6 +73,7 @@ export type SettingsOutcome =
   | { readonly kind: 'redraw' }
   | { readonly kind: 'apply-theme'; readonly theme: string }
   | { readonly kind: 'install-integration'; readonly agent: string }
+  | { readonly kind: 'set-claude-mods'; readonly workspaceId: string; readonly enabled: boolean }
   | { readonly kind: 'toggle-sound'; readonly path: string; readonly value: boolean }
 
 export class SettingsDialog {
@@ -81,6 +82,9 @@ export class SettingsDialog {
   private cursor = 0
   /** Filled by the app from `integration.list`; empty until it answers. */
   integrations: readonly IntegrationRecord[] = []
+  claudeMods: ClaudeModsStatus | null = null
+  claudeModsWorkspaceId: string | null = null
+  claudeModsError: string | null = null
   /** The live sound settings, so the dialog shows what is actually in force. */
   sound: { agentDone: boolean; agentBlocked: boolean } = { agentDone: true, agentBlocked: true }
 
@@ -98,7 +102,11 @@ export class SettingsDialog {
     if (this.section === 'theme') return THEMES.length
     if (this.section === 'keys') return this.keys.length
     if (this.section === 'sound') return SOUND_ROWS.length
-    return this.integrations.length
+    return this.integrations.length + (this.hasClaudeMods ? 1 : 0)
+  }
+
+  private get hasClaudeMods(): boolean {
+    return this.claudeMods !== null || this.claudeModsWorkspaceId !== null
   }
 
   selectedTheme(): ThemeDefinition | null {
@@ -143,7 +151,13 @@ export class SettingsDialog {
         if (row === undefined) return { kind: 'none' }
         return { kind: 'toggle-sound', path: row.path, value: !this.sound[row.key] }
       }
-      const entry = this.integrations[this.cursor]
+      if (this.hasClaudeMods && this.cursor === 0) {
+        if (this.claudeMods === null) return { kind: 'none' }
+        return {
+          kind: 'set-claude-mods', workspaceId: this.claudeMods.workspaceId, enabled: !this.claudeMods.enabled
+        }
+      }
+      const entry = this.integrations[this.cursor - (this.hasClaudeMods ? 1 : 0)]
       return entry === undefined ? { kind: 'none' } : { kind: 'install-integration', agent: entry.agent }
     }
     return { kind: 'none' }
@@ -235,9 +249,16 @@ export class SettingsDialog {
       if (y < limit) {
         buffer.writeString(inner.x, y + 1, truncate(SOUND_CAPTION, inner.width), palette.idleBorder, area.x + area.width)
       }
-    } else if (this.integrations.length === 0) {
+    } else if (this.integrations.length === 0 && !this.hasClaudeMods) {
       buffer.writeString(inner.x, y, 'no integrations are available', palette.idleBorder, area.x + area.width)
     } else {
+      if (this.hasClaudeMods && y < limit) {
+        const mark = this.claudeMods?.enabled === true ? '[x]' : '[ ]'
+        const health = this.claudeMods?.health ?? (this.claudeModsError === null ? 'loading' : 'unavailable')
+        buffer.writeString(inner.x, y++, truncate(
+          `${this.cursor === 0 ? '> ' : '  '}${mark} Claude mods (workspace): ${health}`, inner.width
+        ), rowStyle(this.cursor === 0), area.x + area.width)
+      }
       for (const [index, entry] of this.integrations.entries()) {
         if (y >= limit) break
         const state = entry.installed
@@ -245,10 +266,35 @@ export class SettingsDialog {
             ? 'installed'
             : 'update available'
           : 'not installed'
-        const label = `${index === this.cursor ? '▸ ' : '  '}${entry.agent}`
-        buffer.writeString(inner.x, y, truncate(label, 18).padEnd(18, ' '), rowStyle(index === this.cursor), area.x + area.width)
-        buffer.writeString(inner.x + 18, y, truncate(state, inner.width - 18).padEnd(inner.width - 18, ' '), rowStyle(index === this.cursor), area.x + area.width)
+        const selected = index + (this.hasClaudeMods ? 1 : 0) === this.cursor
+        const label = `${selected ? '▸ ' : '  '}${entry.agent} hooks`
+        buffer.writeString(inner.x, y, truncate(label, 18).padEnd(18, ' '), rowStyle(selected), area.x + area.width)
+        buffer.writeString(inner.x + 18, y, truncate(state, inner.width - 18).padEnd(inner.width - 18, ' '), rowStyle(selected), area.x + area.width)
         y += 1
+      }
+      if (this.claudeMods !== null) {
+        const captions = [
+          this.claudeMods.detail,
+          'New panes only. /stack and /cache open details.',
+          ...(this.claudeMods.claudeVersion === null ? [] : [`Claude ${this.claudeMods.claudeVersion} (preflight only)`]),
+          this.claudeMods.mods.map((mod) => `${mod.name} ${mod.version}`).join(' / '),
+          'Reads Claude config; masking is not a security boundary.',
+          'Enter opts in/out for this workspace. No global edits.'
+        ]
+        y += 1
+        for (const caption of captions) {
+          let line = ''
+          for (const word of caption.split(' ')) {
+            if (line.length > 0 && line.length + word.length + 1 > inner.width) {
+              if (y < limit) buffer.writeString(inner.x, y++, truncate(line, inner.width), palette.idleBorder, area.x + area.width)
+              line = ''
+            }
+            line += `${line.length === 0 ? '' : ' '}${word}`
+          }
+          if (y < limit) buffer.writeString(inner.x, y++, truncate(line, inner.width), palette.idleBorder, area.x + area.width)
+        }
+      } else if (this.claudeModsError !== null && y < limit) {
+        buffer.writeString(inner.x, y, truncate(this.claudeModsError, inner.width), palette.idleBorder, area.x + area.width)
       }
     }
 
@@ -260,7 +306,7 @@ export class SettingsDialog {
           ? '↑↓ select · tab section · ↵ toggle · esc close'
         : this.section === 'theme'
           ? '↑↓ select · tab section · ↵ apply · esc close'
-          : '↑↓ select · tab section · ↵ install · esc close'
+          : '↑↓ select · tab section · ↵ toggle/install · esc close'
     buffer.writeString(inner.x, footer, truncate(hint, inner.width), palette.idleBorder, area.x + area.width)
   }
 }

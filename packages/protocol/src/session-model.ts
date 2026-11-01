@@ -972,6 +972,19 @@ export interface WorktreeRemoveResult {
 // Integrations (PHASE-5 Part B)
 // ---------------------------------------------------------------------------
 
+export interface ClaudeModsStatus {
+  readonly workspaceId: string
+  readonly enabled: boolean
+  readonly health: 'disabled' | 'ready' | 'unavailable'
+  readonly detail: string
+  readonly claudeVersion: string | null
+  readonly mods: readonly { readonly name: string; readonly version: string }[]
+}
+
+export interface ClaudeModsSetParams extends WorkspaceTargetParams {
+  readonly enabled: boolean
+}
+
 export interface IntegrationRecord {
   readonly agent: string
   /** Whether this agent's hooks are installed, and at which asset version. */

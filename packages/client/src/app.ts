@@ -32,6 +32,7 @@
 import { spawn } from 'node:child_process'
 import type { DaemonClient } from '@leap-chorus/daemon'
 import type {
+  ClaudeModsStatus,
   EventMessage,
   IntegrationInstallResult,
   IntegrationListResult,
@@ -1304,6 +1305,24 @@ export class TuiApp {
           if (this.settings !== null) this.settings.sound = { ...result.config.sound }
         }
         this.requestRender()
+        return
+      }
+      case 'set-claude-mods': {
+        const dialog = this.settings
+        const apply = async (): Promise<void> => {
+          const status = await this.call('claudeMods.set', {
+            workspaceId: outcome.workspaceId, enabled: outcome.enabled
+          }) as ClaudeModsStatus | null
+          if (status !== null && this.settings === dialog && dialog !== null) dialog.claudeMods = status
+          this.setStatus(status === null ? 'Claude mod setting failed' : `${status.detail} Open a new pane to apply.`)
+          this.requestRender()
+        }
+        if (outcome.enabled) {
+          this.askConfirm('Enable both Claude mods for this workspace?',
+            'Reads Claude config; masking can miss secrets.', apply)
+        } else {
+          await apply()
+        }
         return
       }
       case 'install-integration': {
@@ -3261,6 +3280,18 @@ export class TuiApp {
         const dialog = new SettingsDialog(this.config.themeName, this.keyReference())
         dialog.sound = { ...this.config.sound }
         this.settings = dialog
+        if (workspace !== null) {
+          dialog.claudeModsWorkspaceId = workspace.workspaceId
+          void this.options.client.call('claudeMods.status', { workspaceId: workspace.workspaceId })
+            .then((status: ClaudeModsStatus) => {
+              dialog.claudeMods = status
+              if (this.settings === dialog) this.requestRender()
+            })
+            .catch(() => {
+              dialog.claudeModsError = 'Could not read Claude mod status. Reopen Settings to retry.'
+              if (this.settings === dialog) this.requestRender()
+            })
+        }
         this.requestRender()
         // Ask the daemon what is installed; the dialog draws a placeholder until it
         // answers, rather than blocking the keystroke that opened it.

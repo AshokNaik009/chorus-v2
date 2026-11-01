@@ -33,6 +33,8 @@ import * as model from './rpc/session-model.js'
 import type { AgentDetector } from '@leap-chorus/detect'
 
 import * as agents from './rpc/agents.js'
+import { claudeMods } from './rpc/claude-mods.js'
+import { ClaudeMods } from './integration/claude-mods.js'
 import { parseAgentActivity } from './agent-activity.js'
 import * as gitRpc from './rpc/git.js'
 import * as pluginRpc from './rpc/plugins.js'
@@ -96,6 +98,7 @@ export interface DaemonServerOptions {
   readonly detector?: AgentDetector
   /** 0 turns the detection poll off, which is what a deterministic test wants. */
   readonly detectIntervalMs?: number
+  readonly claudeMods?: ClaudeMods
 }
 
 /**
@@ -200,6 +203,7 @@ export class DaemonServer {
     this.runtime = SessionRuntime.create({
       sessions: this.sessions,
       socketPath: paths.socketPath,
+      claudeMods: options.claudeMods ?? new ClaudeMods({ dataRoot: paths.dataRoot }),
       // Where `config.set_theme` writes. The loader's own path when it found a file,
       // else the place it would look first, so a first theme choice creates one.
       ...configPathOption(this.config.path),
@@ -651,6 +655,10 @@ export class DaemonServer {
         return worktrees.integrationList(this.worktreeContext())
       case 'integration.install':
         return worktrees.integrationInstall(this.worktreeContext(), params)
+      case 'claudeMods.status':
+        return claudeMods(this.runtime, params, false)
+      case 'claudeMods.set':
+        return claudeMods(this.runtime, params, true)
 
       // --- plugins (PHASE-10) -----------------------------------------------
       case 'plugin.list':

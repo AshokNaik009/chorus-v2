@@ -327,6 +327,60 @@ leap-chorus agent reload-manifests
 A broken override falls back to the bundled manifest and says why, rather than leaving
 you with no detection mid-edit.
 
+### Claude Stack Viewer and Prompt Cache Control
+
+In **Settings → Integrations**, select **Claude mods (workspace)** and confirm the
+configuration-read disclosure. This opts in **only that workspace**, remembered
+with the saved session. Both mods ship together; other workspaces remain off.
+This is separate from the existing Claude activity-hook installer.
+
+Open a **new terminal pane or tab**, then type ordinary `claude`:
+
+- The cache band appears automatically after the first main-loop request.
+- `/stack` inspects skills, agents, hooks, MCP servers, settings and their origins.
+- `/cache` opens cache details. Claude puts multiple open mod panes in tabs.
+- Narrow/classic terminals use Claude's above-prompt layout; wide fullscreen
+  terminals can dock the views. No Chorus-native duplicate UI is added.
+
+Chorus supplies `CLAUDE_CODE_PLUGIN_DIRS` only to opted-in pane environments. There
+is no shell wrapper, special launcher, global Claude settings edit, marketplace
+install, runtime download, or automatic Claude upgrade. Existing plugin-directory
+entries are preserved, except same-named copies are replaced in the session's
+path list so the reviewed bundle wins without overwriting their files. Managed
+locks and explicit Claude disablement take precedence.
+
+The pinned copies are Stack Viewer **0.3.1** and Prompt Cache Control **0.1.0** from
+[`davila7/claude-code-templates@d04b6a9`](https://github.com/davila7/claude-code-templates/tree/d04b6a997e4e96bfe51fedb739b73344815b5927).
+They are shipped under MIT with their license and source hashes in
+`assets/claude-mods/`. The daemon verifies and stages writable copies under
+`<data-root>/claude-mods/<commit>/`, allowing Claude to generate type files without
+changing the shipped sources. Updates arrive with Chorus releases, never from
+an automatic upstream-latest installer. Maintainers can explicitly refresh the
+pin's assets with `node scripts/vendor-claude-mods.mjs`.
+
+**Privacy:** Stack Viewer reads Claude configuration into memory; masking is
+heuristic and may miss unusually named secrets. Neither mod adds model/network
+calls or directly writes configuration. Chorus does not collect their prompt,
+configuration or cache data; Claude's own logging/networking still applies.
+Cache expiry and idle-compaction predictions are estimates, not controls that
+change provider caching or enable compaction. Headless `claude -p` descendants
+retain upstream hook behavior without UI.
+
+**Health and recovery:** Claude Code **2.1.287+** must be on the pane PATH.
+Settings shows versions and preflight status, not proof that an existing Claude
+session loaded the pair. Shell aliases, runtime/account rollout, trust, CLI
+overrides and newly changed/remote managed policy can affect actual loading.
+Known incompatibility, unreadable settings, restrictive local policy or failed
+asset verification skips the bundled pair while leaving normal panes available.
+If Claude rejects sideloading at runtime, turn the pair off and open a new pane;
+Chorus never bypasses trust or policy.
+
+Enabling/disabling affects **new panes only**, including restored panes after a
+daemon restart. Existing shells and Claude sessions are not modified or killed.
+Processes explicitly inheriting an opted-in pane's environment inherit its mods;
+unrelated outside terminals do not. Disabling leaves the versioned managed
+files in place and does not delete user files.
+
 ## Config
 
 TOML, read from `$LEAP_CHORUS_CONFIG`, else `$XDG_CONFIG_HOME/leap-chorus/config.toml`,

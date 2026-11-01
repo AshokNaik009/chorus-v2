@@ -76,6 +76,7 @@ export interface PersistedWorkspace {
   readonly cwd: string
   readonly activeTabId: string
   readonly tabs: readonly PersistedTab[]
+  readonly claudeMods?: boolean
 }
 
 export interface PersistedState {
@@ -97,6 +98,7 @@ export function serializeState(state: AppState): PersistedState {
       label: workspace.label,
       cwd: workspace.cwd,
       activeTabId: workspace.activeTabId,
+      claudeMods: workspace.claudeMods,
       tabs: state.tabsOf(workspace.id).map((tab) => ({
         id: tab.id,
         label: tab.label,
@@ -286,7 +288,8 @@ export function restoreState(
       activeTabId,
       tabIds: tabs,
       createdAt: state.now(),
-      label: workspaceDoc.label ?? null
+      label: workspaceDoc.label ?? null,
+      claudeMods: workspaceDoc.claudeMods === true
     })
     state.workspaces.set(workspace.id, workspace)
     state.workspaceOrder.push(workspace.id)
@@ -382,6 +385,7 @@ function parseWorkspace(value: unknown, repairs: string[]): PersistedWorkspace |
     id: value['id'],
     label: typeof value['label'] === 'string' ? value['label'] : null,
     cwd: typeof value['cwd'] === 'string' ? value['cwd'] : '/',
+    claudeMods: value['claudeMods'] === true,
     activeTabId: typeof value['activeTabId'] === 'string' ? value['activeTabId'] : (tabs[0]?.id ?? ''),
     tabs
   }

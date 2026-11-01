@@ -43,7 +43,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const outDir = join(root, 'dist-app')
+const DEFAULT_OUT_DIR = join(root, 'dist-app')
 const require_ = createRequire(import.meta.url)
 
 /** Everything node-pty needs at runtime, and nothing it needs only to build. */
@@ -146,7 +146,7 @@ function copySlotPrebuild(source, target, slot) {
   if (existsSync(release)) cpSync(release, join(target, 'build', 'Release'), { recursive: true })
 }
 
-export async function buildApp({ clean = true, slot = hostSlot() } = {}) {
+export async function buildApp({ clean = true, slot = hostSlot(), outDir = DEFAULT_OUT_DIR } = {}) {
   if (clean) rmSync(outDir, { recursive: true, force: true })
   mkdirSync(outDir, { recursive: true })
 
@@ -170,6 +170,7 @@ export async function buildApp({ clean = true, slot = hostSlot() } = {}) {
   // to find `assets/sounds`, which is the same lookup that finds them in a source
   // checkout and in the tarball's `lib/` — so this copy is all the packaging needs.
   cpSync(join(root, 'assets', 'sounds'), join(outDir, 'assets', 'sounds'), { recursive: true })
+  cpSync(join(root, 'assets', 'claude-mods'), join(outDir, 'assets', 'claude-mods'), { recursive: true })
 
   const version = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version
   writeFileSync(
@@ -189,5 +190,5 @@ if (process.argv[1] && import.meta.url === `file://${process.argv[1]}`) {
   const slotArg = process.argv.indexOf('--slot')
   const slot = slotArg === -1 ? hostSlot() : process.argv[slotArg + 1]
   await buildApp({ slot })
-  console.log(`built ${outDir} for ${slot}`)
+  console.log(`built ${DEFAULT_OUT_DIR} for ${slot}`)
 }

@@ -1,5 +1,58 @@
 # Handoff — end of Phase 12
 
+## Latest follow-up — workspace-local Claude mods (2026-11-01)
+
+Settings -> Integrations now has a separate **Claude mods (workspace)** pair toggle,
+with an explicit confirmation before enabling. Consent defaults to false, is stored
+on the workspace in the session snapshot, and survives daemon restart. Old/damaged
+snapshots never infer consent from truthy non-booleans. The existing global
+activity-hook installer is separate and unchanged.
+
+The bundled, unmodified upstream mods are Stack Viewer 0.3.1 and Prompt Cache Control
+0.1.0, pinned to `davila7/claude-code-templates@d04b6a997e4e96bfe51fedb739b73344815b5927`.
+`assets/claude-mods/manifest.json` records the source hashes, and the complete MIT
+notice ships with the assets. `scripts/vendor-claude-mods.mjs` is an explicit
+maintainer refresh tool, not a build/runtime downloader.
+
+The daemon stages and verifies writable copies in
+`<data-root>/claude-mods/<commit>/`, and supplies `CLAUDE_CODE_PLUGIN_DIRS` only to
+new panes in opted-in workspaces. Ordinary typed `claude` then loads the pair.
+Existing plugin paths are preserved; same-name inline roots yield to the pinned
+copies for that session without overwriting their files. Nested non-opted panes
+strip inherited Chorus-owned paths. The daemon environment is not mutated.
+Build/release bundles include the mod assets and license.
+
+There are no global/project Claude settings edits, shell wrappers, automatic
+Claude upgrades, policy bypasses, mod-added network/model calls, or new prompt-data
+collection. Stack Viewer reads configuration into memory and masks heuristically;
+the consent disclosure explicitly warns that masking can miss secrets.
+
+The cache band retains upstream behavior: invisible before the first main-loop
+request; `/stack` and `/cache` open detail panes on demand. Original defaults and
+headless behavior are retained. Expiry/idle predictions are estimates, not changes
+to provider cache policy or activation of compaction.
+
+Preflight checks Claude >=2.1.287, known local settings/policies, and source
+integrity. Failures skip the pair rather than prevent a normal pane spawn.
+Settings health is preflight status, not proof of loading in an existing session.
+Remote/newly changed policy, CLI/settings overrides, account rollout or shell PATH
+differences can still affect runtime loading. Never bypass these controls: turn
+the integration off and reopen a pane to recover. Existing shells/sessions are not
+modified or killed when toggling the setting.
+
+Verification on macOS with Claude Code 2.1.316:
+
+- `pnpm test`: **99 files / 1,695 tests passed**, including 40 new regressions.
+- `pnpm typecheck` and `git diff --check` pass.
+- Both pinned mods pass `claude plugin validate --strict --json`; non-blocking
+  upstream icon/listing advisories remain.
+- Both upstream suites pass via `claude plugin test`: **16 + 38 = 54 tests**.
+- A real Chorus runtime PTY inherited the pair, started ordinary typed `claude`,
+  and opened `/stack` and `/cache` successfully without a model request.
+- Cache-band request/expiry behavior is covered by the upstream stubbed tests;
+  no paid inference was used to create live token counts. Linux live rendering
+  was not tested on this macOS host.
+
 ## Latest follow-up — native viewer and Claude file activity
 
 The native viewer now uses a per-pane `FileBrowser` controller. Filesystem and

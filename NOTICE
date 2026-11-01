@@ -1,7 +1,17 @@
 leap-chorus
 Copyright 2026 the leap-chorus authors
 
-This product includes software derived from three upstream projects.
+This product includes software derived from the upstream projects listed here.
+
+--------------------------------------------------------------------------------
+Claude Code Templates — Copyright (c) 2025 Daniel (San) Avila
+https://github.com/davila7/claude-code-templates
+Licensed under the MIT License; the complete upstream notice is retained in
+assets/claude-mods/LICENSE and distributed alongside the bundled mods.
+
+assets/claude-mods/ contains unmodified Stack Viewer 0.3.1 and Prompt Cache
+Control 0.1.0 from commit d04b6a997e4e96bfe51fedb739b73344815b5927.
+assets/claude-mods/manifest.json records their source file hashes.
 
 --------------------------------------------------------------------------------
 herdr — https://github.com/herdrdev/herdr

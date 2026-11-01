@@ -14,6 +14,7 @@ export interface Workspace {
   readonly cwd: string
   tabIds: string[]
   activeTabId: string
+  claudeMods: boolean
   readonly createdAt: number
 }
 
@@ -25,6 +26,7 @@ export interface CreateWorkspaceOptions {
   readonly label?: string | null
   readonly number?: number
   readonly createdAt?: number
+  readonly claudeMods?: boolean
 }
 
 export function createWorkspace(options: CreateWorkspaceOptions): Workspace {
@@ -35,6 +37,7 @@ export function createWorkspace(options: CreateWorkspaceOptions): Workspace {
     cwd: options.cwd,
     tabIds: [...(options.tabIds ?? [options.activeTabId])],
     activeTabId: options.activeTabId,
+    claudeMods: options.claudeMods ?? false,
     createdAt: options.createdAt ?? 0
   }
 }

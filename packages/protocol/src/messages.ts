@@ -14,6 +14,8 @@ import type {
   AgentReloadManifestsResult,
   AgentReportParams,
   AgentReportResult,
+  ClaudeModsSetParams,
+  ClaudeModsStatus,
   ConfigGetResult,
   ConfigSetParams,
   ConfigSetResult,
@@ -476,6 +478,8 @@ export interface AgentMethodMap {
 
   'integration.list': { params: Record<string, never>; result: IntegrationListResult }
   'integration.install': { params: IntegrationInstallParams; result: IntegrationInstallResult }
+  'claudeMods.status': { params: WorkspaceTargetParams; result: ClaudeModsStatus }
+  'claudeMods.set': { params: ClaudeModsSetParams; result: ClaudeModsStatus }
 
   'plugin.list': { params: PluginListParams; result: PluginListResult }
   'plugin.pane.open': { params: PluginPaneOpenParams; result: PluginPaneOpenResult }
@@ -515,6 +519,8 @@ export const AGENT_METHODS = [
   'worktree.remove',
   'integration.list',
   'integration.install',
+  'claudeMods.status',
+  'claudeMods.set',
   'plugin.list',
   'plugin.pane.open',
   'plugin.action.invoke'

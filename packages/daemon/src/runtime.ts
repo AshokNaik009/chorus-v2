@@ -37,6 +37,7 @@ import {
   type Pane
 } from '@leap-chorus/core'
 import type {
+  ClaudeModsStatus,
   PaneRecord,
   SessionStateSnapshot,
   TabRecord,
@@ -46,6 +47,7 @@ import type {
 import { AgentDetector, type HookReport, type PaneDetectionInput } from '@leap-chorus/detect'
 import { writeFileDurable } from './durable.js'
 import type { SessionManager } from './sessions.js'
+import { CLAUDE_MODS, type ClaudeMods } from './integration/claude-mods.js'
 
 /** Size a pane's PTY is created at, before a client tells us its real geometry. */
 export const INITIAL_PANE_COLS = 80
@@ -94,6 +96,7 @@ export interface RuntimeOptions {
   readonly detectIntervalMs?: number
   /** The config file a theme choice is written back to. Absent means none is. */
   readonly configPath?: string
+  readonly claudeMods?: ClaudeMods
 }
 
 export function sessionFilePath(daemonDir: string): string {
@@ -212,7 +215,11 @@ export class SessionRuntime {
             : { command: this.options.shell }
           : { command: pane.command }),
         ...(pane.args.length === 0 ? {} : { args: pane.args }),
-        env: { ...this.paneEnv(pane), ...pane.env },
+        env: this.options.claudeMods?.environment(
+          this.state.workspaceOfPane(pane.id)?.claudeMods === true,
+          pane.cwd,
+          { ...this.paneEnv(pane), ...pane.env }
+        ) ?? { ...this.paneEnv(pane), ...pane.env },
         ...(this.options.scrollback === undefined ? {} : { scrollback: this.options.scrollback })
       })
       // Bound directly rather than through `dispatch`, because this runs *inside* an
@@ -242,6 +249,27 @@ export class SessionRuntime {
       LEAP_CHORUS_PANE_ID: pane.id,
       ...(this.options.socketPath === undefined ? {} : { LEAP_CHORUS_SOCKET_PATH: this.options.socketPath })
     }
+  }
+
+  claudeModsStatus(workspaceId: string): ClaudeModsStatus {
+    const workspace = this.state.workspaces.get(workspaceId)
+    if (workspace === undefined) throw new Error('Unknown workspace')
+    return this.options.claudeMods?.status(workspaceId, workspace.claudeMods, workspace.cwd) ?? {
+      workspaceId, enabled: workspace.claudeMods, health: workspace.claudeMods ? 'unavailable' : 'disabled',
+      detail: 'Claude mod storage is unavailable.', claudeVersion: null, mods: CLAUDE_MODS
+    }
+  }
+
+  setClaudeMods(workspaceId: string, enabled: boolean): ClaudeModsStatus {
+    const workspace = this.state.workspaces.get(workspaceId)
+    if (workspace === undefined) throw new Error('Unknown workspace')
+    if (workspace.claudeMods !== enabled) {
+      workspace.claudeMods = enabled
+      this.state.revision += 1
+      this.schedulePersist()
+      this.options.onChange?.(this.state.revision)
+    }
+    return this.claudeModsStatus(workspaceId)
   }
 
   /**

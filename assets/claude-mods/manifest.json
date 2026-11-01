@@ -1,0 +1,29 @@
+{
+  "repository": "davila7/claude-code-templates",
+  "commit": "d04b6a997e4e96bfe51fedb739b73344815b5927",
+  "mods": [
+    {
+      "name": "stack-viewer",
+      "version": "0.3.1"
+    },
+    {
+      "name": "prompt-cache-control",
+      "version": "0.1.0"
+    }
+  ],
+  "files": {
+    "LICENSE": "15cc073ffa3a01bb7da145aeae2a842b473860d142c92485536ee9c91195a705",
+    "stack-viewer/.claude-plugin/plugin.json": "c7e3b95385c71eabc7794b793ef7f2b57b9bf45a3cbf4454e3a42c3c4e944555",
+    "stack-viewer/README.md": "bac9173d0b654a78c4d35721cbd9f9bf5265740189f756937099fa851729901d",
+    "stack-viewer/hooks/hooks.json": "c52d264b11404d022e42c66c37e26cfd621ab0e3af544242d457e4b2ad1e38c5",
+    "stack-viewer/hooks/stack-viewer.tsx": "69e32646c832639fcb502d4519f2bb9b9335cb2483f318ec448b65c9ba65ebfc",
+    "stack-viewer/hooks/stack.ts": "f0f859045f536751d712bb4bc5222ac77e1477db9a3e9489deb596393402e374",
+    "stack-viewer/tests/stack-viewer.test.tsx": "2d6d5b1584f13bfcad2e454fbd77ad6ed57104453b35d3fd3c11d595f9350930",
+    "prompt-cache-control/.claude-plugin/plugin.json": "a1e7174c1731ddbc46ddf01452835896db44067e5bfd71c45e6e81254ef71761",
+    "prompt-cache-control/README.md": "9a73262586a24329c553eb935a268a801a8ba8245dd5d43431919604b85ce182",
+    "prompt-cache-control/hooks/hooks.json": "1a19653395cb8ad997b9f1a66b471cb12d7191f1564145ff2834fecd0612f270",
+    "prompt-cache-control/hooks/prompt-cache-control.tsx": "c70479c06df20418f5e2c13a58af1c1a20512c0d0eed25cbe39af53c4a028928",
+    "prompt-cache-control/hooks/cache.ts": "8f81daf423179001a931b9f7c56daf1bd62755025cb9b3ef48040d20a33c1bd9",
+    "prompt-cache-control/tests/cache.test.tsx": "2b61c6e4a907ef76e4c1b951955b3fbfe754753219aa19f12360055674362da1"
+  }
+}
