@@ -9,6 +9,10 @@ See `NOTICE` for attribution.
 
 ![Panes, each with its own agent, and the sidebar tracking their state](screenshots/split-panes.png)
 
+## Demo
+
+[Watch the demo video](IMG_1076.mp4).
+
 ## Why
 
 Run five agents at once and the hard part stops being the terminal and starts being
