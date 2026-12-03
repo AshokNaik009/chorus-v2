@@ -24,6 +24,7 @@ import { readdir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { ErrorCodes } from '@leap-chorus/protocol'
 import { RequestError } from './rpc/params.js'
+import { runGit, type GitRunner } from './worktree.js'
 
 export interface FsEntry {
   readonly name: string
@@ -31,7 +32,21 @@ export interface FsEntry {
   readonly kind: 'dir' | 'file' | 'other'
   /** The entry is a symlink, whatever it points at. */
   readonly link: boolean
+  /**
+   * Git would ignore it. Absent outside a repository, and absent rather than `false`
+   * when nothing in the listing is ignored, so an older client sees the shape it knew.
+   */
+  readonly ignored?: boolean
 }
+
+/**
+ * Past this many entries a listing is not asked about ignores at all.
+ *
+ * The names ride as arguments, and a directory with tens of thousands of entries is a
+ * `node_modules` the user opened on purpose — dimming it costs an argv the size of the
+ * listing for a distinction nobody reads at that scale.
+ */
+const IGNORE_CHECK_LIMIT = 2_000
 
 export interface FsListing {
   /** The directory listed, relative to the root. `''` is the root itself. */
@@ -56,6 +71,28 @@ function contains(root: string, child: string): boolean {
 }
 
 export class FsService {
+  constructor(private readonly git: GitRunner = runGit) {}
+
+  /**
+   * Which of `names`, all directly inside `dir`, git ignores.
+   *
+   * One `git check-ignore` per listing, run *in* the listed directory so the names need
+   * no prefix and nested `.gitignore` files apply exactly as git applies them — it marks
+   * `node_modules` for a `node_modules/` pattern because it stats the path. Exit 1 is
+   * "none ignored" and 128 is "not a repository"; both are an empty answer, never an
+   * error, because a tree outside a checkout still lists.
+   */
+  private async ignored(dir: string, names: readonly string[]): Promise<Set<string>> {
+    if (names.length === 0 || names.length > IGNORE_CHECK_LIMIT) return new Set()
+    try {
+      const result = await this.git(['-c', 'core.quotePath=false', 'check-ignore', '--', ...names], dir)
+      if (result.code !== 0) return new Set()
+      return new Set(result.stdout.split('\n').filter((line) => line.length > 0))
+    } catch {
+      return new Set()
+    }
+  }
+
   /**
    * List one directory under `root`.
    *
@@ -89,8 +126,12 @@ export class FsService {
       kind: dirent.isDirectory() ? 'dir' : dirent.isFile() ? 'file' : 'other',
       link: dirent.isSymbolicLink()
     }))
-    entries.sort(compare)
-    return { path: relative, entries }
+    // `.git` itself is never asked about: git does not consider its own directory
+    // ignored, and it is hidden as a dotfile anyway.
+    const ignored = await this.ignored(target, entries.map((entry) => entry.name).filter((name) => name !== '.git'))
+    const marked = ignored.size === 0 ? entries : entries.map((entry) => ignored.has(entry.name) ? { ...entry, ignored: true } : entry)
+    marked.sort(compare)
+    return { path: relative, entries: marked }
   }
 
   private async real(path: string): Promise<string> {

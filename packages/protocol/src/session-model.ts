@@ -897,6 +897,8 @@ export interface FsEntry {
   readonly name: string
   readonly kind: 'dir' | 'file' | 'other'
   readonly link: boolean
+  /** Git ignores it. Absent outside a repository or when nothing in the listing is. */
+  readonly ignored?: boolean
 }
 
 export interface FsListParams extends GitTargetParams {
