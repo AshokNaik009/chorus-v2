@@ -28,10 +28,10 @@
  * that silently loses half a row.
  */
 
-import { ScreenBuffer, truncate, type Rect } from '@leap-chorus/tui'
+import { ATTR_BOLD, ATTR_DIM, ScreenBuffer, stringWidth, truncate, type Rect, type Style } from '@leap-chorus/tui'
 import type { FsEntry, GitStatusResult } from '@leap-chorus/protocol'
 import { wrapWords, type Palette } from './chrome.js'
-import { ASCII_THEME, iconFor, type IconTheme } from './icons.js'
+import { ASCII_THEME, iconFor, iconKind, type IconKind, type IconTheme } from './icons.js'
 import { ScrollView, needsScrollbar, renderScrollbar } from './scrollview.js'
 
 export interface TreeNode {
@@ -43,13 +43,27 @@ export interface TreeNode {
   /** Null until listed. Empty means listed and empty. */
   children: TreeNode[] | null
   loading: boolean
+  /**
+   * Git ignores it, or something above it. Mutable because a re-listing keeps the old
+   * node (see `merge`) and a `.gitignore` edit can change the answer under it.
+   */
+  ignored: boolean
 }
 
 /** A drawable line: a node plus how deep it sits. */
 export interface TreeRow {
+  /** The node the row acts on — for a compacted row, the deepest of the chain. */
   readonly node: TreeNode
   readonly depth: number
+  /**
+   * Every node the row stands for, outermost first. One long unless compact folders
+   * folded a single-child directory chain into this row, as VS Code draws `a/b/c`.
+   */
+  readonly chain: readonly TreeNode[]
 }
+
+/** One step of the activity fade: how long a tint stays at each strength. */
+export const ACTIVITY_FADE_MS = [1_200, 2_600] as const
 
 export type ExplorerOutcome =
   | { readonly kind: 'none' }
@@ -97,18 +111,23 @@ function merge(previous: TreeNode[] | null, fresh: TreeNode[]): TreeNode[] {
   const byPath = new Map(previous.map((node) => [node.path, node]))
   return fresh.map((node) => {
     const old = byPath.get(node.path)
-    return old !== undefined && old.kind === node.kind ? old : node
+    if (old === undefined || old.kind !== node.kind) return node
+    old.ignored = node.ignored
+    return old
   })
 }
 
-function makeNode(entry: FsEntry, parentPath: string): TreeNode {
+function makeNode(entry: FsEntry, parentPath: string, parentIgnored: boolean): TreeNode {
   return {
     path: parentPath === '' ? entry.name : `${parentPath}/${entry.name}`,
     name: entry.name,
     kind: entry.kind,
     expanded: false,
     children: null,
-    loading: false
+    loading: false,
+    // Everything under an ignored directory is ignored, which git only reports for the
+    // directory itself — so the flag is inherited here rather than asked for again.
+    ignored: parentIgnored || entry.ignored === true
   }
 }
 
@@ -122,6 +141,16 @@ export class ExplorerPanel {
   context = ''
   activityNote = ''
   readonly activity = new Map<string, 'read' | 'write'>()
+  /** When each `activity` entry was noted, for the fade. Missing means "just now". */
+  readonly activityAt = new Map<string, number>()
+  /**
+   * Fold a chain of single-child directories into one `a/b/c` row, as VS Code's
+   * `explorer.compactFolders` does. On, like VS Code's default. The chain is built from
+   * listings the tree already has; `FileBrowser` lists the next link when one opens.
+   */
+  compactFolders = true
+  /** The ancestor row the sticky header stands for, while one is drawn. */
+  private sticky: { readonly y: number; readonly index: number } | null = null
   /**
    * The glyph set, handed down by the container from `[sidebar] icons`.
    *
@@ -150,19 +179,19 @@ export class ExplorerPanel {
       this.view.offset = 0
       this.status = null
       this.activity.clear()
+      this.activityAt.clear()
       this.activityNote = ''
       this.revealedPath = null
     }
     const selected = this.selected()?.path
     this.root = root
     this.error = null
-    const fresh = entries.map((entry) => makeNode(entry, path))
-
     if (path === '') {
-      this.roots = merge(this.roots, fresh)
+      this.roots = merge(this.roots, entries.map((entry) => makeNode(entry, path, false)))
     } else {
       const node = this.find(path)
       if (node === null) return
+      const fresh = entries.map((entry) => makeNode(entry, path, node.ignored))
       const firstLoad = node.children === null && !node.loading
       node.children = merge(node.children, fresh)
       node.loading = false
@@ -175,12 +204,52 @@ export class ExplorerPanel {
     this.clampCursor()
   }
 
+  /**
+   * Every open directory, parents before children.
+   *
+   * Walked over nodes rather than rows, because a compacted row stands for several
+   * open directories and a refresh has to re-list each of them.
+   */
   expandedPaths(): string[] {
-    return this.rows().filter((row) => row.node.kind === 'dir' && row.node.expanded).map((row) => row.node.path)
+    const out: string[] = []
+    const walk = (nodes: TreeNode[] | null): void => {
+      for (const node of this.visible(nodes ?? [])) {
+        if (node.kind !== 'dir' || !node.expanded) continue
+        out.push(node.path)
+        walk(node.children)
+      }
+    }
+    walk(this.roots)
+    return out
+  }
+
+  /**
+   * The next link of a compact chain, if `path` just opened onto exactly one folder.
+   *
+   * Marked loading and open here, the same as `activate` marks a folder before asking
+   * for it, so the row reads `a/b ·` until the listing lands and then folds in. The
+   * caller lists the returned path; `null` means the chain ends here.
+   */
+  compactNext(path: string): string | null {
+    if (!this.compactFolders) return null
+    const node = this.find(path)
+    if (node === null || node.kind !== 'dir' || !node.expanded || node.children === null) return null
+    const children = this.visible(node.children)
+    const only = children[0]
+    if (children.length !== 1 || only === undefined || only.kind !== 'dir') return null
+    if (only.children !== null || only.loading) return null
+    only.loading = true
+    only.expanded = true
+    return only.path
+  }
+
+  /** The row standing for `path`, compacted chains included. */
+  private indexOf(path: string, rows: TreeRow[] = this.rows()): number {
+    return rows.findIndex((row) => row.node.path === path || row.chain.some((node) => node.path === path))
   }
 
   select(path: string): boolean {
-    const index = this.rows().findIndex((row) => row.node.path === path)
+    const index = this.indexOf(path)
     if (index !== -1) this.cursor = index
     return index !== -1
   }
@@ -220,8 +289,17 @@ export class ExplorerPanel {
   rows(): TreeRow[] {
     const out: TreeRow[] = []
     const walk = (nodes: TreeNode[], depth: number): void => {
-      for (const node of this.visible(nodes)) {
-        out.push({ node, depth })
+      for (const first of this.visible(nodes)) {
+        let node = first
+        const chain = [first]
+        while (this.compactFolders && node.kind === 'dir' && node.expanded && node.children !== null) {
+          const children = this.visible(node.children)
+          const only = children[0]
+          if (children.length !== 1 || only === undefined || only.kind !== 'dir') break
+          node = only
+          chain.push(node)
+        }
+        out.push({ node, depth, chain })
         if (node.expanded && node.children !== null) walk(node.children, depth + 1)
       }
     }
@@ -324,9 +402,12 @@ export class ExplorerPanel {
       node.expanded = false
       return { kind: 'none' }
     }
-    const parent = node.path.includes('/') ? node.path.slice(0, node.path.lastIndexOf('/')) : null
+    // The row's *outermost* node: for a compacted `a/b/c`, "out" is `a`'s parent.
+    const rows = this.rows()
+    const top = rows[this.cursor]?.chain[0] ?? node
+    const parent = top.path.includes('/') ? top.path.slice(0, top.path.lastIndexOf('/')) : null
     if (parent === null) return { kind: 'none' }
-    const index = this.rows().findIndex((row) => row.node.path === parent)
+    const index = this.indexOf(parent, rows)
     if (index !== -1) this.cursor = index
     return { kind: 'none' }
   }
@@ -345,6 +426,13 @@ export class ExplorerPanel {
    * click previews in the dock and opens nothing.
    */
   clickRow(screenRow: number, area: Rect): ExplorerOutcome {
+    // The sticky header is the folder it names: a click goes there, as VS Code's does.
+    if (this.sticky !== null && screenRow === this.sticky.y) {
+      this.cursor = this.sticky.index
+      this.manualScroll = false
+      this.clampCursor()
+      return { kind: 'none' }
+    }
     const index = this.view.indexAt(screenRow, area.y + LIST_TOP, this.rows().length, area.height - LIST_TOP)
     if (index === null) return { kind: 'none' }
     this.cursor = index
@@ -393,9 +481,14 @@ export class ExplorerPanel {
     readonly status: GitStatusResult
     readonly files: Map<string, string>
     readonly dirs: Map<string, number>
+    readonly dirLetters: Map<string, string>
   } | null = null
 
-  private decorations(): { files: Map<string, string>; dirs: Map<string, number> } | null {
+  private decorations(): {
+    files: Map<string, string>
+    dirs: Map<string, number>
+    dirLetters: Map<string, string>
+  } | null {
     const status = this.status
     if (status === null) return null
     const cached = this.decorationCache
@@ -419,13 +512,72 @@ export class ExplorerPanel {
         }
       }
     }
-    this.decorationCache = { status, files, dirs }
+    // A folder takes the loudest colour beneath it, as VS Code's do: one conflict deep
+    // in a folded tree is worth seeing from the top. A second pass, over final letters,
+    // so a path on both sides counts once and by the letter it is drawn with.
+    const dirLetters = new Map<string, string>()
+    for (const [path, letter] of files) {
+      let slash = path.indexOf('/')
+      while (slash !== -1) {
+        const dir = path.slice(0, slash)
+        const held = dirLetters.get(dir)
+        if (held === undefined || letterRank(letter) > letterRank(held)) dirLetters.set(dir, letter)
+        slash = path.indexOf('/', slash + 1)
+      }
+    }
+    this.decorationCache = { status, files, dirs, dirLetters }
     return this.decorationCache
+  }
+
+  /** The git letter a row's *name* is coloured by: its own, or its folder's loudest. */
+  private nameLetter(path: string, kind: TreeNode['kind']): string | null {
+    const index = this.decorations()
+    if (index === null) return null
+    return (kind === 'dir' ? index.dirLetters.get(path) : index.files.get(path)) ?? null
+  }
+
+  /**
+   * How loud an activity tint still is: 0 fresh, 1 settling, 2 nearly gone.
+   *
+   * Three steps rather than a gradient, because the dock draws in the 256-colour cube
+   * and a terminal's own palette cannot be interpolated. Fresh carries the card tint and
+   * bold, the middle step keeps only the hue, the last dims it — fill and weight fade
+   * while the hue, which is what says read or write, stays to the end.
+   */
+  activityLevel(path: string, now = Date.now()): 0 | 1 | 2 {
+    const age = now - (this.activityAt.get(path) ?? now)
+    return age < ACTIVITY_FADE_MS[0] ? 0 : age < ACTIVITY_FADE_MS[1] ? 1 : 2
+  }
+
+  private activityStyle(kind: 'read' | 'write', level: 0 | 1 | 2, base: Style, palette: Palette): Style {
+    const fg = kind === 'write' ? palette.agent['working']?.fg ?? 3 : palette.focusBorder?.fg ?? 6
+    if (level === 0) return { ...base, fg, bg: palette.card.bg, attrs: base.attrs | ATTR_BOLD }
+    if (level === 1) return { ...base, fg }
+    return { ...base, fg, attrs: base.attrs | ATTR_DIM }
+  }
+
+  /**
+   * The row index of the folder the sticky header pins, for a list scrolled to `offset`.
+   *
+   * VS Code's sticky scroll, in one row: the header covers the first list line and names
+   * the folder the row *beneath* it belongs to, once that folder's own row has scrolled
+   * under. Nothing at the top of the list, and nothing over a top-level row, which has no
+   * folder to name.
+   */
+  private stickyFor(rows: TreeRow[], offset: number, height: number): number | null {
+    if (offset === 0 || height < 3) return null
+    const beneath = rows[offset + 1]
+    if (beneath === undefined || beneath.depth === 0) return null
+    for (let index = offset; index >= 0; index--) {
+      if ((rows[index]?.depth ?? 0) === beneath.depth - 1) return index
+    }
+    return null
   }
 
   renderInto(buffer: ScreenBuffer, area: Rect, palette: Palette): void {
     const right = area.x + area.width
     const height = area.height - LIST_TOP
+    this.sticky = null
     buffer.writeString(
       area.x,
       area.y,
@@ -459,53 +611,122 @@ export class ExplorerPanel {
 
     const bar = needsScrollbar(rows.length, height)
     const room = area.width - (bar ? 1 : 0)
-    const offset = this.manualScroll
+    let offset = this.manualScroll
       ? this.view.clamp(rows.length, height)
       : this.view.follow(this.cursor, rows.length, height)
-    let y = area.y + LIST_TOP
-    for (const row of rows.slice(offset, offset + height)) {
-      const isSelected = rows[this.cursor]?.node === row.node
-      const activity = this.activity.get(row.node.path)
-      const activityStyle = activity === undefined ? palette.sidebar : {
-        ...palette.sidebar,
-        fg: activity === 'write' ? palette.agent['working']?.fg ?? 3 : palette.focusBorder?.fg ?? 6
+    let sticky = this.stickyFor(rows, offset, height)
+    // The header covers the first list line, so a cursor `follow` left there would be
+    // selected and invisible. One row up uncovers it, which also gives a keyboard walk
+    // upwards a row of context above the cursor.
+    if (sticky !== null && !this.manualScroll && this.cursor === offset && offset > 0) {
+      offset -= 1
+      this.view.offset = offset
+      sticky = this.stickyFor(rows, offset, height)
+    }
+
+    // A folded folder with activity beneath it carries the tint too, at its last step:
+    // following a file into a closed tree should not lose it.
+    const activeDirs = new Map<string, 'read' | 'write'>()
+    for (const [path, kind] of this.activity) {
+      let slash = path.indexOf('/')
+      while (slash !== -1) {
+        const dir = path.slice(0, slash)
+        if (activeDirs.get(dir) !== 'write') activeDirs.set(dir, kind)
+        slash = path.indexOf('/', slash + 1)
       }
-      const rowStyle = isSelected ? palette.sidebarActive : activityStyle
+    }
+    const now = Date.now()
+    const cursorRow = rows[this.cursor]
+    // The guide under the selection's own folder is drawn at full weight and the rest
+    // dim — VS Code's active indent guide, which says which column you are in.
+    const activeGuide = cursorRow === undefined ? -1 : cursorRow.depth - 1
+
+    let y = area.y + LIST_TOP
+    for (let index = offset; index < Math.min(rows.length, offset + height); index++) {
+      const row = rows[index] as TreeRow
+      const node = row.node
+      const isSelected = index === this.cursor
+      const activity = node.kind === 'dir'
+        ? node.expanded ? undefined : activeDirs.get(node.path)
+        : this.activity.get(node.path)
+      const level = activity === undefined ? 0 : node.kind === 'dir' ? 2 : this.activityLevel(node.path, now)
+      const letter = this.decoration(node.path, node.kind)
+      const tone = this.nameLetter(node.path, node.kind)
+
+      const base = palette.sidebar
+      const rowStyle = isSelected
+        ? palette.sidebarActive
+        : activity !== undefined && level === 0 ? this.activityStyle(activity, 0, base, palette) : base
       buffer.fill({ x: area.x, y, width: room, height: 1 }, ' ', rowStyle)
 
+      // The name: activity outranks git, because it is the newer news and it fades; git
+      // outranks ignored. Selection keeps its own style whole, so the cursor row reads
+      // as one bar.
+      let nameStyle: Style = rowStyle
+      if (!isSelected) {
+        if (activity !== undefined) nameStyle = this.activityStyle(activity, level, base, palette)
+        else if (tone !== null) nameStyle = letterStyle(tone, palette, base)
+        else if (node.ignored) nameStyle = { ...base, attrs: base.attrs | ATTR_DIM }
+      }
+      const dim = (style: Style): Style => isSelected ? style : { ...style, attrs: style.attrs | ATTR_DIM }
+
+      // The letter is pinned to the right edge, so the eye reads one column of them.
+      const space = Math.max(0, room - (letter === null ? 0 : stringWidth(letter) + 1))
+      const limit = area.x + space
+      let x = area.x
+      // Segments, each in its own style, measured in columns. A segment that does not
+      // fit is cut with `…` and ends the row — what `truncate` did to the old single
+      // string, so a narrow dock still reads the same.
+      const put = (text: string, style: Style): boolean => {
+        if (text.length === 0) return true
+        if (x + stringWidth(text) <= limit) {
+          x = buffer.writeString(x, y, text, style, limit)
+          return true
+        }
+        x = buffer.writeString(x, y, truncate(text, limit - x), style, limit)
+        return false
+      }
+
+      let fits = true
+      // Indent guides: one `│` per level, under the marker of the folder that owns it.
+      for (let depth = 0; depth < row.depth && fits; depth++) {
+        fits = put('│ ', depth === activeGuide && !isSelected ? rowStyle : dim(rowStyle))
+      }
       // `>` folded, `v` open, two spaces for a file: the marker column is always there
       // so names line up whatever a row happens to be.
-      const marker = row.node.kind !== 'dir' ? activity === undefined ? '  ' : activity === 'read' ? 'R ' : 'W ' : row.node.loading ? '· ' : row.node.expanded ? 'v ' : '> '
-      const indent = '  '.repeat(row.depth)
-      const icon = iconFor(this.icons, row.node.name, row.node.kind, row.node.expanded)
-      const name = row.node.kind === 'dir' ? `${row.node.name}/` : row.node.name
-      const letter = this.decoration(row.node.path, row.node.kind)
-      // The letter is pinned to the right edge, so the eye reads one column of them.
-      const space = room - (letter === null ? 0 : letter.length + 1)
-      // `truncate`, not a `slice`: this used to clip by **character count** while every
-      // other panel in the dock measured columns, so a CJK filename was cut at half the
-      // width it had been given and the row ended in a blank column with no `…` to say
-      // anything had been dropped. The limit passed to `writeString` is the reserved
-      // width too, not the dock's right edge, so a wide glyph can never be drawn into
-      // the column the status letter is about to take.
-      buffer.writeString(
-        area.x,
-        y,
-        truncate(`${indent}${marker}${icon}${name}`, Math.max(0, space)),
-        rowStyle,
-        area.x + Math.max(0, space)
-      )
+      const marker = node.kind !== 'dir'
+        ? activity === undefined ? '  ' : activity === 'read' ? 'R ' : 'W '
+        : node.loading ? '· ' : node.expanded ? 'v ' : '> '
+      if (fits) fits = put(marker, node.kind === 'dir' ? dim(rowStyle) : nameStyle)
+      const icon = iconFor(this.icons, node.name, node.kind, node.expanded)
+      if (fits) fits = put(icon, isSelected ? rowStyle : iconStyle(iconKind(node.name, node.kind, node.expanded), rowStyle))
+      const label = row.chain.map((link) => link.name).join('/')
+      if (fits) put(node.kind === 'dir' ? `${label}/` : label, nameStyle)
+
       if (letter !== null) {
         buffer.writeString(
-          area.x + Math.max(0, room - letter.length),
+          area.x + Math.max(0, room - stringWidth(letter)),
           y,
           letter,
-          isSelected ? rowStyle : letterStyle(letter, palette),
+          isSelected ? rowStyle : letterStyle(letter, palette, rowStyle),
           right
         )
       }
       y += 1
     }
+
+    if (sticky !== null) {
+      const folder = rows[sticky] as TreeRow
+      const headerY = area.y + LIST_TOP
+      // On the card surface, bold: phase 12's rules that a section is a tint and that
+      // hierarchy is weight. The *tail* of a long path is kept, because the folder you
+      // are in is the end of it.
+      const header: Style = { ...palette.card, attrs: palette.card.attrs | ATTR_BOLD }
+      buffer.fill({ x: area.x, y: headerY, width: room, height: 1 }, ' ', header)
+      buffer.writeString(area.x, headerY, `v ${truncateStart(`${folder.node.path}/`, Math.max(0, room - 2))}`, header, area.x + room)
+      this.sticky = { y: headerY, index: sticky }
+    }
+
     if (bar) {
       renderScrollbar(
         buffer,
@@ -526,10 +747,76 @@ function basename(path: string): string {
   return parts[parts.length - 1] ?? path
 }
 
-function letterStyle(letter: string, palette: Palette) {
-  if (letter === '!' || letter === 'D') return palette.agent['blocked'] ?? palette.sidebar
-  if (letter === 'U' || letter === 'A') return palette.agent['done'] ?? palette.sidebar
-  return palette.agent['working'] ?? palette.sidebar
+/**
+ * The colour a git letter means, on `base`'s background.
+ *
+ * Status is state, and phase 12 gives state its colour: red for what needs you
+ * (deleted, conflicted), green for what is new (added, untracked), yellow for what
+ * changed. These are the agent-state colours on purpose — the same three meanings, so a
+ * theme that moves one moves both.
+ */
+function letterStyle(letter: string, palette: Palette, base: Style = palette.sidebar): Style {
+  const fg = letter === '!' || letter === 'D'
+    ? palette.agent['blocked']?.fg
+    : letter === 'U' || letter === 'A'
+      ? palette.agent['done']?.fg
+      : palette.agent['working']?.fg
+  return fg === undefined ? base : { ...base, fg }
+}
+
+/** Which letter a folder takes when its children disagree: the one that needs you most. */
+function letterRank(letter: string): number {
+  switch (letter) {
+    case '!': return 5
+    case 'M':
+    case 'R':
+    case 'C': return 4
+    case 'D': return 3
+    case 'A': return 2
+    case 'U': return 1
+    default: return 0
+  }
+}
+
+/**
+ * A hue per icon kind, from the 256-colour cube.
+ *
+ * Kind is identity, and phase 12's rule is that hue is identity — so the glyph carries
+ * it and the name stays free for state. Only the glyph: the `ascii` theme draws none
+ * and its rows are unchanged. Folders and plain files keep the row's own colour.
+ */
+const ICON_HUES: Partial<Record<IconKind, number>> = {
+  code: 39,
+  markup: 43,
+  config: 180,
+  image: 205,
+  media: 135,
+  archive: 208,
+  binary: 245,
+  lock: 245
+}
+
+function iconStyle(kind: IconKind, base: Style): Style {
+  const fg = ICON_HUES[kind]
+  return fg === undefined ? base : { ...base, fg }
+}
+
+/** Keep the end of `text`, which for a path is the part that says where you are. */
+function truncateStart(text: string, maxWidth: number): string {
+  if (maxWidth <= 0) return ''
+  if (stringWidth(text) <= maxWidth) return text
+  if (maxWidth === 1) return '…'
+  const chars = [...text]
+  let out = ''
+  let width = 0
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const char = chars[i] as string
+    const charWidth = stringWidth(char)
+    if (width + charWidth > maxWidth - 1) break
+    out = `${char}${out}`
+    width += charWidth
+  }
+  return `…${out}`
 }
 
 export const EXPLORER_HINT =

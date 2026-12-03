@@ -1,6 +1,6 @@
 import type { DaemonClient } from '@leap-chorus/daemon'
 import type { AgentFileActivity } from '@leap-chorus/protocol'
-import { ExplorerPanel } from './explorer.js'
+import { ACTIVITY_FADE_MS, ExplorerPanel } from './explorer.js'
 import { PreviewPanel } from './preview.js'
 
 export class FileBrowser {
@@ -16,6 +16,8 @@ export class FileBrowser {
   private pendingActivity: AgentFileActivity[] = []
   private activityTimer: NodeJS.Timeout | null = null
   private expiryTimer: NodeJS.Timeout | null = null
+  /** Repaints at each fade step while any activity tint is on screen. */
+  private fadeTimers: NodeJS.Timeout[] = []
   private activityRunning = false
   private client: Pick<DaemonClient, 'call'> | null = null
   private changed: () => void = () => {}
@@ -55,6 +57,12 @@ export class FileBrowser {
       if (epoch === this.epoch && this.listings.get(path) === sequence) this.explorer.fail(String(error), path)
     }
     this.changed()
+    // Compact folders: a folder that opened onto exactly one folder opens that one too,
+    // so the chain folds into one `a/b/c` row the way VS Code draws it. Bounded by the
+    // depth of the chain, and each link is one listing the user would have asked for.
+    if (epoch !== this.epoch) return
+    const next = this.explorer.compactNext(path)
+    if (next !== null) await this.list(next)
   }
 
   async status(): Promise<void> {
@@ -162,9 +170,14 @@ export class FileBrowser {
       if (path !== null && event.kind !== 'refresh' && Date.now() - event.at < 4_000) {
         this.explorer.activity.delete(path)
         this.explorer.activity.set(path, event.kind)
+        this.explorer.activityAt.set(path, Date.now())
       }
     }
-    while (this.explorer.activity.size > 64) this.explorer.activity.delete(this.explorer.activity.keys().next().value as string)
+    while (this.explorer.activity.size > 64) {
+      const oldest = this.explorer.activity.keys().next().value as string
+      this.explorer.activity.delete(oldest)
+      this.explorer.activityAt.delete(oldest)
+    }
     const epoch = this.epoch
     const last = [...events].reverse().find((event) => this.relative(event.path) !== null && Date.now() - event.at < 4_000)
     const target = this.relative(last?.path)
@@ -180,18 +193,46 @@ export class FileBrowser {
     if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
     this.expiryTimer = setTimeout(() => {
       this.explorer.activity.clear()
+      this.explorer.activityAt.clear()
       this.explorer.activityNote = ''
       this.expiryTimer = null
+      this.clearFade()
       this.changed()
     }, 4_000)
     this.expiryTimer.unref()
+    this.scheduleFade()
     this.changed()
+  }
+
+  /**
+   * One repaint at each step of the fade, for the batch just noted.
+   *
+   * Timers at the step boundaries rather than an interval: the tint changes exactly
+   * twice before the expiry clears it, and a dock that is not changing should not be
+   * repainting four times a second to find that out.
+   */
+  private scheduleFade(): void {
+    this.clearFade()
+    for (const step of ACTIVITY_FADE_MS) {
+      const timer = setTimeout(() => {
+        this.fadeTimers = this.fadeTimers.filter((pending) => pending !== timer)
+        if (this.visible) this.changed()
+      }, step + 20)
+      timer.unref()
+      this.fadeTimers.push(timer)
+    }
+  }
+
+  private clearFade(): void {
+    for (const timer of this.fadeTimers) clearTimeout(timer)
+    this.fadeTimers = []
   }
 
   dispose(): void {
     this.setVisible(false)
     if (this.expiryTimer !== null) clearTimeout(this.expiryTimer)
     this.expiryTimer = null
+    this.clearFade()
     this.pendingActivity = []
     this.invalidate()
     this.client = null
