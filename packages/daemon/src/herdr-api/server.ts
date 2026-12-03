@@ -15,17 +15,44 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { createFrameDecoder, encodeFrame } from '@leap-chorus/protocol'
 import { RequestError } from '../rpc/params.js'
 import { METHODS, type HerdrContext } from './methods.js'
+import { EventHub } from './events.js'
+import { Snapshot } from './shapes.js'
+import { Streams } from './streams.js'
 
 export class HerdrApiServer {
   private readonly sockets = new Set<Socket>()
+  readonly hub = new EventHub()
+  private readonly streams: Streams
 
   private constructor(
     readonly socketPath: string,
     private readonly server: Server,
     private readonly context: HerdrContext
   ) {
+    this.streams = new Streams(context, this.hub)
+    // The baseline the first change is compared with.
+    this.hub.observe(new Snapshot(context.model.runtime.snapshot()))
     server.on('connection', (socket) => this.accept(socket))
   }
+
+  /** The session model changed: derive herdr's events, then re-check the waits. */
+  modelChanged(): void {
+    this.hub.observe(new Snapshot(this.context.model.runtime.snapshot()))
+    this.streams.modelChanged()
+  }
+
+  /** A pane produced output: re-check output waits and subscriptions. */
+  paneOutput(): void {
+    // Output arrives in many small chunks; one re-check per 50 ms reaches the same
+    // answers (herdr polls on a timer) without reading a pane per chunk.
+    if (this.outputTimer !== null) return
+    this.outputTimer = setTimeout(() => {
+      this.outputTimer = null
+      this.streams.paneOutput()
+    }, 50)
+    this.outputTimer.unref()
+  }
+  private outputTimer: NodeJS.Timeout | null = null
 
   static async start(socketPath: string, context: HerdrContext): Promise<HerdrApiServer> {
     // The daemon's instance lock is already held, so a file here is a crash leftover.
@@ -43,6 +70,7 @@ export class HerdrApiServer {
   }
 
   async close(): Promise<void> {
+    if (this.outputTimer !== null) clearTimeout(this.outputTimer)
     for (const socket of this.sockets) socket.destroy()
     await new Promise<void>((resolve) => this.server.close(() => resolve()))
     if (existsSync(this.socketPath)) unlinkSync(this.socketPath)
@@ -67,7 +95,17 @@ export class HerdrApiServer {
       this.reply(socket, { id, error: { code: 'invalid_request', message: 'invalid request: expected string `id` and `method`' } })
       return
     }
-    const handler = METHODS[request.method]
+    if (request.method === 'events.subscribe') {
+      this.streams.subscribe(socket, id, (request.params ?? {}) as Record<string, unknown>)
+      return
+    }
+    const streaming = STREAMING[request.method]
+    let handler = METHODS[request.method]
+    if (streaming !== undefined) {
+      const abort = new AbortController()
+      socket.once('close', () => abort.abort())
+      handler = (_: HerdrContext, params: Record<string, unknown>) => streaming(this.streams, params, abort.signal)
+    }
     if (handler === undefined) {
       this.reply(socket, { id, error: { code: 'unknown_method', message: `unknown method: ${request.method}` } })
       return
@@ -88,6 +126,13 @@ export class HerdrApiServer {
   private reply(socket: Socket, response: unknown): void {
     if (!socket.destroyed) socket.write(encodeFrame(response))
   }
+}
+
+/** Methods that answer once, later: they hold the request until a condition holds. */
+const STREAMING: Readonly<Record<string, (streams: Streams, params: Record<string, unknown>, signal: AbortSignal) => Promise<{ type: string } & Record<string, unknown>>>> = {
+  'events.wait': (streams, params, signal) => streams.eventsWait(params, signal),
+  'pane.wait_for_output': (streams, params, signal) => streams.paneWaitForOutput(params, signal),
+  'agent.wait': (streams, params, signal) => streams.agentWait(params, signal)
 }
 
 /** Our internal codes carry a `leap_chorus_` prefix; herdr's are the bare names. */

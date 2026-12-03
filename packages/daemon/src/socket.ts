@@ -220,11 +220,17 @@ export class DaemonServer {
       scrollback: this.config.config.general.scrollback,
       ...(options.detector === undefined ? {} : { detector: options.detector }),
       ...detectIntervalOption(options),
-      onChange: (revision) => this.broadcastAll({ type: 'event', event: 'state.changed', revision })
+      onChange: (revision) => {
+        this.broadcastAll({ type: 'event', event: 'state.changed', revision })
+        this.herdrApi?.modelChanged()
+      }
     })
 
     this.unsubscribeSessions = this.sessions.subscribe({
-      output: (id, sequence) => this.broadcast(id, { type: 'event', event: 'session.output', id, sequence }, true),
+      output: (id, sequence) => {
+        this.broadcast(id, { type: 'event', event: 'session.output', id, sequence }, true)
+        this.herdrApi?.paneOutput()
+      },
       exit: (id, exit) => {
         this.broadcast(id, { type: 'event', event: 'session.exit', id, exit }, false)
         // The model learns a pane died from the runtime, not from whichever client

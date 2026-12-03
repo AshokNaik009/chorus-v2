@@ -13,11 +13,11 @@ remote (phase 6) and the mobile layout.
 
 | Surface | Done | In scope | % | Excluded |
 |---|---|---|---|---|
-| Socket API methods | 31 | 100 | 31% | 2 |
-| Subscription events | 0 | 26 | 0% | 0 |
-| CLI leaf commands | 27 | 96 | 28% | 6 |
+| Socket API methods | 35 | 100 | 35% | 2 |
+| Subscription events | 18 | 26 | 69% | 0 |
+| CLI leaf commands | 29 | 96 | 30% | 6 |
 | Config keys | 4 | 205 | 2% | 6 |
-| **All** | **62** | **427** | **15%** | |
+| **All** | **86** | **427** | **20%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
@@ -37,13 +37,13 @@ overlays. Those land with phases 16–18.
 | `agent.start` | — |  |
 | `agent.view.clear` | — |  |
 | `agent.view.set` | — |  |
-| `agent.wait` | — |  |
+| `agent.wait` | **done** |  |
 | `client.window_title.clear` | — |  |
 | `client.window_title.set` | — |  |
 | `client_shell.surface.set` | — |  |
 | `command.invoke` | — |  |
-| `events.subscribe` | — |  |
-| `events.wait` | — |  |
+| `events.subscribe` | **done** |  |
+| `events.wait` | **done** |  |
 | `integration.install` | — |  |
 | `integration.list` | — |  |
 | `integration.uninstall` | — |  |
@@ -84,7 +84,7 @@ overlays. Those land with phases 16–18.
 | `pane.send_text` | **done** |  |
 | `pane.split` | **done** |  |
 | `pane.swap` | — |  |
-| `pane.wait_for_output` | — |  |
+| `pane.wait_for_output` | **done** |  |
 | `pane.zoom` | **done** |  |
 | `ping` | **done** |  |
 | `plugin.action.invoke` | — |  |
@@ -131,34 +131,34 @@ overlays. Those land with phases 16–18.
 
 ## Subscription events
 
-herdr-ts has a per-session output subscription (`session.subscribe`) but no
-`events.subscribe` stream, so every event is missing.
+Lifecycle events are derived by diffing successive session snapshots
+(`packages/daemon/src/herdr-api/events.ts`); an event counts when the hub emits it.
 
 | Item | Status | Note |
 |---|---|---|
 | `layout_updated` | — |  |
-| `pane_agent_detected` | — |  |
-| `pane_agent_status_changed` | — |  |
-| `pane_closed` | — |  |
-| `pane_created` | — |  |
-| `pane_exited` | — |  |
-| `pane_focused` | — |  |
+| `pane_agent_detected` | **done** |  |
+| `pane_agent_status_changed` | **done** |  |
+| `pane_closed` | **done** |  |
+| `pane_created` | **done** |  |
+| `pane_exited` | **done** |  |
+| `pane_focused` | **done** |  |
 | `pane_moved` | — |  |
 | `pane_output_changed` | — |  |
-| `pane_updated` | — |  |
-| `tab_closed` | — |  |
-| `tab_created` | — |  |
-| `tab_focused` | — |  |
-| `tab_moved` | — |  |
-| `tab_renamed` | — |  |
-| `workspace_closed` | — |  |
-| `workspace_created` | — |  |
-| `workspace_focused` | — |  |
+| `pane_updated` | **done** |  |
+| `tab_closed` | **done** |  |
+| `tab_created` | **done** |  |
+| `tab_focused` | **done** |  |
+| `tab_moved` | **done** |  |
+| `tab_renamed` | **done** |  |
+| `workspace_closed` | **done** |  |
+| `workspace_created` | **done** |  |
+| `workspace_focused` | **done** |  |
 | `workspace_metadata_updated` | — |  |
-| `workspace_moved` | — |  |
-| `workspace_renamed` | — |  |
+| `workspace_moved` | **done** |  |
+| `workspace_renamed` | **done** |  |
 | `workspace_reordered` | — |  |
-| `workspace_updated` | — |  |
+| `workspace_updated` | **done** |  |
 | `worktree_created` | — |  |
 | `worktree_opened` | — |  |
 | `worktree_removed` | — |  |
@@ -241,7 +241,7 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Agents | `agent prompt` | — |  |
 | Agents | `agent rename` | — |  |
 | Agents | `agent focus` | — |  |
-| Agents | `agent wait` | — |  |
+| Agents | `agent wait` | **done** |  |
 | Agents | `agent attach` | — |  |
 | Agents | `agent start` | — |  |
 | Agents | `agent explain` | — |  |
@@ -250,7 +250,7 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Direct terminal attach | `terminal session observe` | — |  |
 | Direct terminal attach | `terminal title set` | — |  |
 | Direct terminal attach | `terminal title clear` | — |  |
-| Output waits | `pane wait-output` | — |  |
+| Output waits | `pane wait-output` | **done** |  |
 | Integrations | `integration install` | — |  |
 | Integrations | `integration uninstall` | — |  |
 | Integrations | `integration status` | — |  |

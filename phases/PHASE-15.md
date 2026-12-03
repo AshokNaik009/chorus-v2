@@ -65,10 +65,44 @@ camelCase array (decision 2). Two existing tests were updated to read it.
 Divergences, named: `pane.read` `recent_unwrapped` reads the same rows as `recent`, and
 `format: ansi` answers plain text; `pane.send_input` sends text unbracketed.
 
+## Done (second slice): events and waits
+
+- **Event hub** (`herdr-api/events.ts`). herdr emits an event at each mutation site;
+  every mutation of ours goes through `SessionRuntime.dispatch` → `onChange`, so the hub
+  diffs each new snapshot with the previous one and names what changed, as herdr's
+  `{event: "pane_created", data: {type: "pane_created", …}}`. Bounded at herdr's 512.
+  18 of 26 kinds derived; not yet: `layout_updated`, `workspace_reordered`,
+  `workspace_metadata_updated`, `pane_moved`, `pane_output_changed`, `worktree_*`.
+- **`events.subscribe`** (`herdr-api/streams.ts`). Validates every entry first (one bad
+  entry rejects the request and closes the connection), acks `subscription_started`,
+  then pushes lines. Lifecycle entries filter the hub; the three per-pane ones
+  (`pane.output_matched`, `pane.agent_status_changed`, `pane.scroll_changed`) carry
+  herdr's untagged data. `output_matched` fires on the transition into matching;
+  `agent_status_changed` with a status filter sends the current state once if it
+  already matches, as herdr's `initial_event`. A subscriber whose socket buffer grows
+  past the retained history is sent `events_lost` and dropped.
+- **Waits.** `events.wait` → `wait_matched` (EventMatch: kind plus equal fields,
+  nested ids included), `pane.wait_for_output` → `output_matched` (first matching line,
+  substring or regex, checks existing output first), `agent.wait` → `agent_info`
+  (default until `idle|done|blocked`; target is a pane id or an agent name, ambiguous
+  names refused; `agent_not_running` if the agent or its terminal goes). herdr polls;
+  we re-check on model change and on pane output (coalesced to 50 ms). Waits without
+  `timeout_ms` wait indefinitely; a caller hanging up cancels its wait.
+- **CLI.** `pane wait-output` (`--match|--regex`, `--source`, `--lines`, `--timeout`,
+  `--raw`) and `agent wait` (`--until`…, `--timeout`); both block with no client timeout.
+
+Verified on a scratch daemon: a subscription stream across create/split/rename/close
+(the expected 10 lines, in order), `wait-output` blocking then matching, timeout exit 1,
+`events.wait` matching a rename, `agent wait claude --until idle` released by an
+`agent.report`, `agent_not_running` on pane close, a filtered status subscription.
+
+Divergence: `AgentInfo.name` is `null` and `state_labels` empty (no source yet; phase
+18); `state_change_seq` is the pane revision.
+
+Score: methods 35/100, events 18/26, CLI 29/96, all 86/427.
+
 ## Remaining, in order
 
-1. `events.subscribe` / `events.wait` / `pane.wait_for_output` / `agent.wait`: the event
-   stream the waits are built on (26 event types).
 2. `pane.{layout,neighbor,edges,focus_direction,resize,swap,move,process_info,clear,
    edit_scrollback,selection.read,copy_motion,copy_search,link.*}`, `layout.*`.
 3. `agent.*` (list, get, read, explain, send_keys, prompt, rename, focus, start, view),

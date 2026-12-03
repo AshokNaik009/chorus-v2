@@ -79,6 +79,14 @@ const herdrCli = []
 const herdrApi = read(join(repo, 'packages', 'daemon', 'src', 'herdr-api', 'methods.ts'))
 const tableBody = herdrApi.slice(herdrApi.indexOf('export const METHODS'))
 const tsMethods = new Set([...tableBody.matchAll(/^\s{2}(?:'([a-z_.]+)'|([a-z_]+)):\s/gm)].map((m) => m[1] ?? m[2]))
+// Long-lived methods live in the server: the STREAMING table and events.subscribe.
+const herdrServer = read(join(repo, 'packages', 'daemon', 'src', 'herdr-api', 'server.ts'))
+const streamingBody = herdrServer.slice(herdrServer.indexOf('const STREAMING'))
+for (const m of streamingBody.matchAll(/^\s{2}'([a-z_.]+)':\s/gm)) tsMethods.add(m[1])
+if (herdrServer.includes("request.method === 'events.subscribe'")) tsMethods.add('events.subscribe')
+// An event counts when the hub emits it.
+const eventsSource = read(join(repo, 'packages', 'daemon', 'src', 'herdr-api', 'events.ts'))
+const tsEvents = new Set([...eventsSource.matchAll(/envelope\('([a-z_]+)'/g)].map((m) => m[1]))
 const messages = read(join(repo, 'packages', 'protocol', 'src', 'messages.ts'))
 const ownMethods = new Set([...messages.matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/g)].map((m) => m[1]))
 const cliSource = read(join(repo, 'packages', 'client', 'src', 'herdr-cli.ts'))
@@ -110,7 +118,7 @@ const status = (have, ...texts) => {
 }
 
 const methodRows = herdrMethods.map((name) => ({ name, ...status(tsMethods.has(name), name) }))
-const eventRows = herdrEvents.map((name) => ({ name, ...status(false, name) }))
+const eventRows = herdrEvents.map((name) => ({ name, ...status(tsEvents.has(name), name) }))
 const keyRows = herdrKeys.map((k) => ({
   name: k.key, section: k.section,
   ...status(tsKeys.has(k.key), k.key, k.section, /^windows only/i.test(k.description ?? '') ? 'Windows only' : '')
@@ -168,8 +176,8 @@ ${table(methodRows, false)}
 
 ## Subscription events
 
-herdr-ts has a per-session output subscription (\`session.subscribe\`) but no
-\`events.subscribe\` stream, so every event is missing.
+Lifecycle events are derived by diffing successive session snapshots
+(\`packages/daemon/src/herdr-api/events.ts\`); an event counts when the hub emits it.
 
 ${table(eventRows, false)}
 

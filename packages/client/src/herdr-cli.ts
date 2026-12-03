@@ -14,7 +14,7 @@
 import { connect } from 'node:net'
 import { herdrSocketPath, resolveDaemonPaths } from '@leap-chorus/daemon'
 
-type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'pane' | 'workspace' | 'tab'
+type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'list' | 'pane' | 'workspace' | 'tab'
 interface Flag {
   readonly param: string
   readonly kind: FlagKind
@@ -44,6 +44,8 @@ export interface HerdrCommand {
   readonly paneTarget?: { readonly param: string; readonly defaultCaller?: boolean }
   readonly defaults?: Readonly<Record<string, unknown>>
   readonly finish?: (params: Record<string, unknown>) => Record<string, unknown>
+  /** Blocks until the server answers (`--timeout` is the only limit), as herdr's waits do. */
+  readonly waits?: boolean
 }
 
 const DIRECTIONS4 = ['left', 'right', 'up', 'down'] as const
@@ -134,6 +136,34 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     defaults: { keys: ['Enter'] }
   },
 
+  {
+    path: ['pane', 'wait-output'], method: 'pane.wait_for_output', id: 'cli:pane:wait-output', waits: true,
+    positionals: [{ param: 'pane_id', kind: 'pane' }],
+    flags: {
+      '--match': { param: 'match', kind: 'string', map: (value) => ({ type: 'substring', value }) },
+      '--regex': { param: 'match', kind: 'string', map: (value) => ({ type: 'regex', value }) },
+      '--source': { param: 'source', kind: 'string', choices: ['visible', 'recent', 'recent-unwrapped'], map: kebabToSnake },
+      '--lines': { param: 'lines', kind: 'number' },
+      '--timeout': { param: 'timeout_ms', kind: 'number' },
+      '--raw': { param: 'strip_ansi', kind: 'bool', value: false }
+    },
+    defaults: { source: 'recent', strip_ansi: true },
+    finish: (params) => {
+      if (params['match'] === undefined) throw new UsageError('pane wait-output needs --match <text> or --regex <pattern>')
+      return params
+    }
+  },
+
+  // ---- agents
+  {
+    path: ['agent', 'wait'], method: 'agent.wait', waits: true,
+    positionals: [{ param: 'target', kind: 'string' }],
+    flags: {
+      '--until': { param: 'until', kind: 'list', choices: ['idle', 'working', 'blocked', 'done', 'unknown'] },
+      '--timeout': { param: 'timeout_ms', kind: 'number' }
+    }
+  },
+
   // ---- server
   { path: ['server', 'stop'], method: 'server.stop' },
   { path: ['server', 'reload-config'], method: 'server.reload_config' }
@@ -212,6 +242,9 @@ export function buildHerdrRequest(
         params[flag.param] = value
         break
       }
+      case 'list':
+        params[flag.param] = [...((params[flag.param] as unknown[] | undefined) ?? []), flag.map === undefined ? raw : flag.map(raw)]
+        break
       case 'env': {
         const eq = raw.indexOf('=')
         if (eq <= 0) throw new UsageError(`invalid ${name}: ${raw} (expected KEY=VALUE)`)
@@ -275,11 +308,11 @@ export function herdrSocket(env: NodeJS.ProcessEnv = process.env, dataRoot?: str
   return herdrSocketPath(resolveDaemonPaths(dataRoot === undefined ? { env } : { dataRoot, env }))
 }
 
-export async function sendHerdrRequest(socketPath: string, request: unknown, timeoutMs = 30_000): Promise<unknown> {
+export async function sendHerdrRequest(socketPath: string, request: unknown, timeoutMs: number | null = 30_000): Promise<unknown> {
   return await new Promise((resolve, reject) => {
     const socket = connect(socketPath)
     let buffer = ''
-    const timer = setTimeout(() => {
+    const timer = timeoutMs === null ? undefined : setTimeout(() => {
       socket.destroy()
       reject(new Error(`no response from ${socketPath} within ${timeoutMs} ms`))
     }, timeoutMs)
@@ -322,7 +355,7 @@ export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEn
   }
   let response: unknown
   try {
-    response = await sendHerdrRequest(herdrSocket(env, dataRoot), request)
+    response = await sendHerdrRequest(herdrSocket(env, dataRoot), request, command.waits === true ? null : 30_000)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     const message = code === 'ENOENT' || code === 'ECONNREFUSED' ? 'herdr server is not running' : error instanceof Error ? error.message : String(error)

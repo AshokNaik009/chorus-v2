@@ -319,7 +319,7 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     live.write(Buffer.concat([Buffer.from(text, 'utf8'), encodeKeyCombos(keys, live.snapshot().keyboard ?? LEGACY_PROTOCOL)]))
     return { type: 'ok' }
   },
-  'pane.read': (context, params) => read(context, params)
+  'pane.read': (context, params) => readPane(context, params)
 }
 
 function keysOf(params: Params): string[] {
@@ -335,7 +335,7 @@ function keysOf(params: Params): string[] {
  * Divergences, named: `recent_unwrapped` reads the same rows as `recent` (we do not keep
  * soft-wrap provenance yet), and `format: ansi` answers plain text.
  */
-function read(context: HerdrContext, params: Params): Result {
+export function readPane(context: HerdrContext, params: Params): Result {
   const paneId = paneOf(context, params)
   const source = str(params, 'source')
   if (!['visible', 'recent', 'recent_unwrapped', 'detection'].includes(source)) throw invalid(`unknown source ${source}`)
