@@ -22,13 +22,25 @@ import { encodeKeyCombos } from './keys.js'
 import { areaOf, coreNode, layoutDescription, layoutSnapshot } from './layout.js'
 import { processInfo } from './process-info.js'
 import { Snapshot } from './shapes.js'
+import type { AgentBook } from './agents.js'
+import * as agentApi from './agent-api.js'
 
-export interface HerdrContext {
+/** What the daemon gives herdr's front door. */
+export interface HerdrHost {
   readonly model: ModelContext
   /** herdr-ts's version, reported by `ping`. */
   readonly version: string
   stop(): void
   reloadConfig(): { ok: boolean; problems: readonly { message: string }[] }
+  /** An installed plugin, for plugin-owned agent views. */
+  plugin(id: string): { readonly enabled: boolean } | null
+}
+
+export interface HerdrContext extends HerdrHost {
+  /** Agent names, reported metadata and tokens (`agents.ts`). */
+  readonly agents: AgentBook
+  /** Something the snapshot diff cannot see changed: send herdr's events for it. */
+  notify(change: { panes?: readonly string[]; workspaces?: readonly string[] }): void
 }
 
 type Params = Record<string, unknown>
@@ -86,7 +98,7 @@ const defined = <T extends object>(value: T): T =>
 // ---- helpers ----------------------------------------------------------------------
 
 function snap(context: HerdrContext): Snapshot {
-  return new Snapshot(context.model.runtime.snapshot())
+  return new Snapshot(context.model.runtime.snapshot(), context.agents)
 }
 function workspaceOf(context: HerdrContext, params: Params, key = 'workspace_id'): string {
   return resolveWorkspaceId(context.model.runtime.snapshot(), str(params, key))
@@ -282,16 +294,7 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     if (rightClick !== undefined) model.paneInputSet(context.model, { paneId, rightClick: rightClick === 'pane' ? 'pane' : 'app' })
     return { type: 'pane_info', pane: paneInfo(context, paneId) }
   },
-  'pane.zoom': (context, params) => {
-    const paneId = paneOf(context, params, 'pane_id', true)
-    const mode = optStr(params, 'mode') ?? 'toggle'
-    if (mode !== 'toggle' && mode !== 'on' && mode !== 'off') throw invalid('`mode` must be toggle, on or off')
-    model.paneFocus(context.model, { paneId })
-    model.paneZoom(context.model, { mode })
-    const s = snap(context)
-    const tab = s.tabFor(paneId)
-    return { type: 'pane_zoom', zoom: { pane_id: s.paneInfo(s.pane(paneId)!).pane_id, zoomed: tab?.zoomed ?? false } }
-  },
+  'pane.zoom': (context, params) => paneZoom(context, params),
   'pane.scroll': (context, params) => {
     const paneId = paneOf(context, params)
     model.paneScroll(context.model, { paneId, offsetFromBottom: int(params, 'offset_from_bottom') })
@@ -480,7 +483,73 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     }
     return { type: 'layout_split_ratio_set', layout: layoutDescription(context.model, freshTab(context, tab.tabId)) }
   },
-  'layout.apply': (context, params) => layoutApply(context, params)
+  'layout.apply': (context, params) => layoutApply(context, params),
+
+  // ---- agents (herdr's `src/app/api/agents.rs`, `agent_view.rs`; see `agent-api.ts`)
+  'agent.list': (context) => agentApi.agentList(context),
+  'agent.get': (context, params) => agentApi.agentGet(context, params),
+  'agent.read': (context, params) => agentApi.agentRead(context, params),
+  'agent.explain': (context, params) => agentApi.agentExplain(context, params),
+  'agent.send_keys': (context, params) => agentApi.agentSendKeys(context, params),
+  'agent.rename': (context, params) => agentApi.agentRename(context, params),
+  'agent.focus': (context, params) => agentApi.agentFocus(context, params),
+  'agent.start': (context, params) => agentApi.agentStart(context, params),
+  'agent.view.set': (context, params) => agentApi.agentViewSet(context, params),
+  'agent.view.clear': (context, params) => agentApi.agentViewClear(context, params),
+
+  // ---- reports from agent integrations and plugins
+  'pane.report_agent': (context, params) => agentApi.paneReportAgent(context, params),
+  'pane.report_agent_session': (context, params) => agentApi.paneReportAgentSession(context, params),
+  'pane.report_metadata': (context, params) => agentApi.paneReportMetadata(context, params),
+  'pane.release_agent': (context, params) => agentApi.paneReleaseAgent(context, params),
+  'pane.clear_agent_authority': (context, params) => agentApi.paneClearAgentAuthority(context, params),
+  'workspace.report_metadata': (context, params) => agentApi.workspaceReportMetadata(context, params)
+}
+
+/**
+ * herdr's `handle_pane_zoom` / `apply_pane_zoom`: focus the pane, then zoom. A tab of
+ * one pane is `single_pane`; `on` when zoomed and `off` when not are no-ops with a
+ * reason. Answers `PaneZoomResult` with the tab's layout.
+ */
+function paneZoom(context: HerdrContext, params: Params): Result {
+  const paneId = paneOf(context, params, 'pane_id', true)
+  const mode = optStr(params, 'mode') ?? 'toggle'
+  if (mode !== 'toggle' && mode !== 'on' && mode !== 'off') throw invalid('`mode` must be toggle, on or off')
+  const { tab } = paneAndTab(context, paneId)
+  const focusedBefore = context.model.runtime.state.focusedPaneId
+  const tabFocusBefore = tab.focusedPaneId
+  model.paneFocus(context.model, { paneId })
+  const focusChanged = focusedBefore !== context.model.runtime.state.focusedPaneId || tabFocusBefore !== paneId
+  const current = freshTab(context, tab.tabId)
+  let reason: string | undefined
+  if (panesOfTab(current) <= 1) reason = 'single_pane'
+  else if (mode === 'on' && current.zoomed) reason = 'already_zoomed'
+  else if (mode === 'off' && !current.zoomed) reason = 'already_unzoomed'
+  let zoomChanged = false
+  if (reason === undefined) {
+    const desired = mode === 'toggle' ? !current.zoomed : mode === 'on'
+    zoomChanged = model.paneZoom(context.model, { paneId, mode: desired ? 'on' : 'off' }).changed
+  }
+  const after = freshTab(context, tab.tabId)
+  const layout = layoutSnapshot(after, area(context, after))
+  return {
+    type: 'pane_zoom',
+    zoom: defined({
+      changed: zoomChanged || focusChanged,
+      zoom_changed: zoomChanged,
+      focus_changed: focusChanged,
+      reason,
+      pane_id: publicPaneId(after.workspaceId, paneId),
+      focused_pane_id: layout.focused_pane_id,
+      zoomed: after.zoomed,
+      layout
+    })
+  }
+}
+
+function panesOfTab(tab: TabRecord): number {
+  const count = (node: TabRecord['layout']): number => (node.type === 'pane' ? 1 : count(node.first) + count(node.second))
+  return count(tab.layout)
 }
 
 function keysOf(params: Params): string[] {

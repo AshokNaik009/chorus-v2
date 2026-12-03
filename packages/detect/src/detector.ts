@@ -51,6 +51,8 @@ export interface HookReport {
   readonly receivedAtMs: number
   /** The agent's own session id, when its hook knows one. */
   readonly agentSessionId?: string
+  /** Which integration reported it (herdr's `source`), when it said. */
+  readonly source?: string
 }
 
 export interface PaneDetectionInput {

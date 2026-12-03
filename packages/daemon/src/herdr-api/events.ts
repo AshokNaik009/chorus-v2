@@ -17,8 +17,12 @@
  * their order relative to `tab_closed` / `workspace_closed` differs from herdr's, which
  * sends the closes first.
  *
+ * `workspace_metadata_updated` is not a model change: the server pushes it when
+ * `workspace.report_metadata` (or a token expiry) changes a workspace's tokens, as
+ * herdr's `emit_workspace_token_updated` does.
+ *
  * Not derived yet, and named: `workspace_reordered` (a `move_block` reads as moves),
- * `workspace_metadata_updated`, `pane_output_changed`, and the three `worktree_*` events.
+ * `pane_output_changed`, and the three `worktree_*` events.
  */
 import { DEFAULT_VIEWPORT } from '@leap-chorus/core'
 import type { PaneInfo, TabInfo, WorkspaceInfo } from './shapes.js'
@@ -93,7 +97,9 @@ export function deriveEvents(prev: Snapshot, next: Snapshot, areaOf: AreaOf = ()
     if ((before.agentStatus ?? null) !== (after.agentStatus ?? null) || (before.agent ?? null) !== (after.agent ?? null)) {
       out.push(envelope('pane_agent_status_changed', {
         pane_id: info.pane_id, workspace_id: info.workspace_id, agent_status: info.agent_status,
-        agent: info.agent, title: info.title, display_agent: info.agent, state_labels: {}
+        agent: info.agent, title: info.title,
+        ...(info.display_agent === undefined ? {} : { display_agent: info.display_agent }),
+        ...(info.state_labels === undefined ? {} : { state_labels: info.state_labels })
       }))
     }
     if (before.label !== after.label || before.title !== after.title || before.cwd !== after.cwd) {
@@ -177,6 +183,25 @@ export function deriveEvents(prev: Snapshot, next: Snapshot, areaOf: AreaOf = ()
   })
   if (prev.state.activeWorkspaceId !== next.state.activeWorkspaceId && next.state.activeWorkspaceId !== null) {
     out.push(envelope('workspace_focused', { workspace_id: publicWorkspaceId(next.state.activeWorkspaceId) }))
+  }
+  return out
+}
+
+/**
+ * Changes the snapshot diff cannot see (an agent name, reported metadata, tokens),
+ * pushed by the server as herdr's mutation sites push them: `pane_updated` for a pane
+ * (`emit_pane_updated`), `workspace_metadata_updated` for workspace tokens
+ * (`emit_workspace_token_updated`).
+ */
+export function bookEvents(snapshot: Snapshot, change: { panes?: readonly string[]; workspaces?: readonly string[] }): EventEnvelope[] {
+  const out: EventEnvelope[] = []
+  for (const paneId of change.panes ?? []) {
+    const pane = snapshot.pane(paneId)
+    if (pane !== undefined && snapshot.tabFor(paneId) !== undefined) out.push(envelope('pane_updated', { pane: snapshot.paneInfo(pane) }))
+  }
+  for (const workspaceId of change.workspaces ?? []) {
+    const workspace = snapshot.workspace(workspaceId)
+    if (workspace !== undefined) out.push(envelope('workspace_metadata_updated', { workspace: snapshot.workspaceInfo(workspace) }))
   }
   return out
 }

@@ -14,10 +14,12 @@
 import { connect } from 'node:net'
 import { herdrSocketPath, resolveDaemonPaths } from '@leap-chorus/daemon'
 
-type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'list' | 'pane' | 'workspace' | 'tab'
+type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'list' | 'map' | 'pane' | 'workspace' | 'tab'
 interface Flag {
   readonly param: string
   readonly kind: FlagKind
+  /** For `map` flags: the entry one occurrence adds (`--token K=V` → `["K", "V"]`). */
+  readonly entry?: (value: string) => readonly [string, unknown]
   /** For `bool` flags that set a fixed value (`--on` → mode "on"). */
   readonly value?: unknown
   readonly choices?: readonly string[]
@@ -59,10 +61,55 @@ export interface HerdrCommand {
   readonly finish?: (params: Record<string, unknown>) => Record<string, unknown>
   /** Blocks until the server answers (`--timeout` is the only limit), as herdr's waits do. */
   readonly waits?: boolean
+  /** Arguments after `--` go here as a list (`-- RESUME_COMMAND...`, agent args). */
+  readonly rest?: string
+  /**
+   * How the answer is printed (herdr's `Output`): `json`, the envelope (default);
+   * `quiet`, nothing on success; `read`, the read text alone.
+   */
+  readonly output?: 'json' | 'quiet' | 'read'
+  /** A command whose CLI does more than one request (`agent start`, `agent explain`). */
+  readonly run?: (request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>) => Promise<{ response: unknown; text?: string }>
 }
 
+export interface HerdrRequest { id: string; method: string; params: Record<string, unknown> }
+
 const DIRECTIONS4 = ['left', 'right', 'up', 'down'] as const
+const STATUSES = ['idle', 'working', 'blocked', 'done', 'unknown'] as const
 const kebabToSnake = (value: string): string => value.replace(/-/gu, '_')
+
+/** herdr's `parse_token_assignment`. */
+function tokenEntry(raw: string): readonly [string, unknown] {
+  const eq = raw.indexOf('=')
+  if (eq === -1) throw new UsageError('token must use NAME=VALUE')
+  if (eq === 0) throw new UsageError('token name must not be empty')
+  return [raw.slice(0, eq), raw.slice(eq + 1)]
+}
+/** herdr's `state_label` binding: `STATUS=TEXT`, the status lower-cased. */
+function stateLabelEntry(raw: string): readonly [string, unknown] {
+  const eq = raw.indexOf('=')
+  if (eq === -1) throw new UsageError('expected --state-label STATUS=TEXT')
+  const status = raw.slice(0, eq).trim().toLowerCase()
+  if (!(STATUSES as readonly string[]).includes(status)) throw new UsageError(`unknown state label: ${status}`)
+  return [status, raw.slice(eq + 1)]
+}
+/** herdr's `source`: trimmed, and required non-empty. */
+function requireSource(params: Record<string, unknown>): Record<string, unknown> {
+  const source = typeof params['source'] === 'string' ? params['source'].trim() : ''
+  if (source.length === 0) throw new UsageError('missing required --source')
+  return { ...params, source }
+}
+const TOKEN_FLAGS: Readonly<Record<string, Flag>> = {
+  '--token': { param: 'tokens', kind: 'map', entry: tokenEntry },
+  '--clear-token': { param: 'tokens', kind: 'map', entry: (name) => [name, null] }
+}
+const REPORT_FLAGS: Readonly<Record<string, Flag>> = {
+  '--source': { param: 'source', kind: 'string' },
+  '--agent': { param: 'agent', kind: 'string' },
+  '--seq': { param: 'seq', kind: 'number' },
+  '--agent-session-id': { param: 'agent_session_id', kind: 'string' },
+  '--agent-session-path': { param: 'agent_session_path', kind: 'string' }
+}
 
 export const HERDR_COMMANDS: readonly HerdrCommand[] = [
   // ---- workspaces
@@ -75,6 +122,16 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
   { path: ['workspace', 'get'], method: 'workspace.get', positionals: [{ param: 'workspace_id', kind: 'workspace' }] },
   { path: ['workspace', 'focus'], method: 'workspace.focus', positionals: [{ param: 'workspace_id', kind: 'workspace' }] },
   { path: ['workspace', 'rename'], method: 'workspace.rename', positionals: [{ param: 'workspace_id', kind: 'workspace' }, { param: 'label', kind: 'text' }] },
+  {
+    path: ['workspace', 'report-metadata'], method: 'workspace.report_metadata', output: 'quiet',
+    positionals: [{ param: 'workspace_id', kind: 'workspace' }],
+    flags: { ...TOKEN_FLAGS, '--source': { param: 'source', kind: 'string' }, '--seq': { param: 'seq', kind: 'number' }, '--ttl-ms': { param: 'ttl_ms', kind: 'number' } },
+    finish: (raw) => {
+      const params = requireSource(raw)
+      if (params['tokens'] === undefined) throw new UsageError('missing token to set or clear')
+      return params
+    }
+  },
   {
     path: ['workspace', 'close'], method: 'workspace.close', positionals: [{ param: 'workspace_id', kind: 'workspace' }],
     flags: { '--group': { param: 'close_group', kind: 'bool', value: true } }
@@ -221,6 +278,66 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
   },
 
   {
+    path: ['pane', 'report-agent'], method: 'pane.report_agent', output: 'quiet', rest: 'resume_argv',
+    positionals: [{ param: 'pane_id', kind: 'pane' }],
+    flags: { ...REPORT_FLAGS, '--state': { param: 'state', kind: 'string', choices: ['idle', 'working', 'blocked', 'unknown'] }, '--message': { param: 'message', kind: 'string' } },
+    finish: (params) => {
+      if (params['agent'] === undefined) throw new UsageError('missing required --agent')
+      if (params['state'] === undefined) throw new UsageError('missing required --state')
+      return requireSource(params)
+    }
+  },
+  {
+    path: ['pane', 'report-agent-session'], method: 'pane.report_agent_session', output: 'quiet', rest: 'resume_argv',
+    positionals: [{ param: 'pane_id', kind: 'pane' }],
+    flags: { ...REPORT_FLAGS, '--session-start-source': { param: 'session_start_source', kind: 'string' } },
+    finish: (params) => {
+      if (params['agent'] === undefined) throw new UsageError('missing required --agent')
+      return requireSource(params)
+    }
+  },
+  {
+    path: ['pane', 'release-agent'], method: 'pane.release_agent', output: 'quiet',
+    positionals: [{ param: 'pane_id', kind: 'pane' }],
+    flags: { '--source': REPORT_FLAGS['--source'] as Flag, '--agent': REPORT_FLAGS['--agent'] as Flag, '--seq': REPORT_FLAGS['--seq'] as Flag },
+    finish: (params) => {
+      if (params['agent'] === undefined) throw new UsageError('missing required --agent')
+      return requireSource(params)
+    }
+  },
+  {
+    path: ['pane', 'report-metadata'], method: 'pane.report_metadata', output: 'quiet',
+    positionals: [{ param: 'pane_id', kind: 'pane' }],
+    flags: {
+      ...TOKEN_FLAGS,
+      '--source': { param: 'source', kind: 'string' },
+      '--agent': { param: 'agent', kind: 'string' },
+      '--applies-to-source': { param: 'applies_to_source', kind: 'string' },
+      '--title': { param: 'title', kind: 'string' },
+      '--clear-title': { param: 'clear_title', kind: 'bool', value: true },
+      '--display-agent': { param: 'display_agent', kind: 'string' },
+      '--clear-display-agent': { param: 'clear_display_agent', kind: 'bool', value: true },
+      '--state-label': { param: 'state_labels', kind: 'map', entry: stateLabelEntry },
+      '--clear-state-labels': { param: 'clear_state_labels', kind: 'bool', value: true },
+      '--seq': { param: 'seq', kind: 'number' },
+      '--ttl-ms': { param: 'ttl_ms', kind: 'number' }
+    },
+    defaults: { clear_title: false, clear_display_agent: false, clear_state_labels: false },
+    // herdr's `metadata`: a set and a clear of one field conflict; something must change.
+    finish: (raw) => {
+      const params = requireSource(raw)
+      if (typeof params['applies_to_source'] === 'string' && params['applies_to_source'].trim().length === 0) throw new UsageError('missing value for --applies-to-source')
+      for (const [set, clear, flag] of [['title', 'clear_title', 'title'], ['display_agent', 'clear_display_agent', 'display-agent'], ['state_labels', 'clear_state_labels', 'state-label']] as const) {
+        if (params[set] !== undefined && params[clear] === true) throw new UsageError(`--${flag} cannot be used with --clear-${flag === 'state-label' ? 'state-labels' : flag}`)
+      }
+      const nothing = params['title'] === undefined && params['display_agent'] === undefined && params['state_labels'] === undefined &&
+        params['tokens'] === undefined && params['clear_title'] !== true && params['clear_display_agent'] !== true && params['clear_state_labels'] !== true
+      if (nothing) throw new UsageError('missing metadata field to set or clear')
+      return params
+    }
+  },
+
+  {
     path: ['pane', 'wait-output'], method: 'pane.wait_for_output', id: 'cli:pane:wait-output', waits: true,
     positionals: [{ param: 'pane_id', kind: 'pane' }],
     flags: {
@@ -238,7 +355,80 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     }
   },
 
-  // ---- agents
+  // ---- agents (herdr's `src/cli/agent.rs`)
+  { path: ['agent', 'list'], method: 'agent.list', id: 'cli:agent:list' },
+  { path: ['agent', 'get'], method: 'agent.get', id: 'cli:agent:get', positionals: [{ param: 'target', kind: 'string' }] },
+  { path: ['agent', 'focus'], method: 'agent.focus', id: 'cli:agent:focus', positionals: [{ param: 'target', kind: 'string' }] },
+  {
+    path: ['agent', 'read'], method: 'agent.read', id: 'cli:agent:read', output: 'read',
+    positionals: [{ param: 'target', kind: 'string' }],
+    flags: {
+      '--source': { param: 'source', kind: 'string', choices: ['visible', 'recent', 'recent-unwrapped', 'detection'], map: kebabToSnake },
+      '--lines': { param: 'lines', kind: 'number' },
+      '--format': { param: 'format', kind: 'string', choices: ['text', 'ansi'] },
+      '--ansi': { param: 'format', kind: 'bool', value: 'ansi' }
+    },
+    defaults: { source: 'recent', format: 'text' },
+    finish: (params) => ({ ...params, strip_ansi: params['format'] !== 'ansi' })
+  },
+  { path: ['agent', 'send-keys'], method: 'agent.send_keys', id: 'cli:agent:send-keys', positionals: [{ param: 'target', kind: 'string' }, { param: 'keys', kind: 'keys' }] },
+  {
+    path: ['agent', 'rename'], method: 'agent.rename', id: 'cli:agent:rename',
+    positionals: [{ param: 'target', kind: 'string' }, { param: 'name', kind: 'string', optional: true }],
+    flags: { '--clear': { param: '__clear', kind: 'bool', value: true } },
+    finish: ({ __clear, ...params }) => {
+      if ((__clear === true) === (params['name'] !== undefined)) throw new UsageError('usage: herdr agent rename <TARGET> <NAME>|--clear')
+      return params
+    }
+  },
+  {
+    path: ['agent', 'prompt'], method: 'agent.prompt', id: 'cli:agent:prompt', waits: true,
+    positionals: [{ param: 'target', kind: 'string' }, { param: 'text', kind: 'text' }],
+    flags: {
+      '--wait': { param: '__wait', kind: 'bool', value: true },
+      '--until': { param: '__until', kind: 'list', choices: STATUSES },
+      '--timeout': { param: '__timeout', kind: 'number' }
+    },
+    // herdr: `--until` and `--timeout` require `--wait`.
+    finish: ({ __wait, __until, __timeout, ...params }) => {
+      if (__wait !== true) {
+        if (__until !== undefined || __timeout !== undefined) throw new UsageError('--until and --timeout require --wait')
+        return params
+      }
+      return { ...params, wait: { ...(__until === undefined ? {} : { until: __until }), ...(__timeout === undefined ? {} : { timeout_ms: __timeout }) } }
+    }
+  },
+  {
+    path: ['agent', 'start'], method: 'agent.start', id: 'cli:agent:start', waits: true, rest: 'args',
+    positionals: [{ param: 'name', kind: 'string' }],
+    flags: { '--kind': { param: 'kind', kind: 'string' }, '--pane': { param: 'pane_id', kind: 'string', map: (value) => value.trim() }, '--timeout': { param: 'timeout_ms', kind: 'number' } },
+    finish: (params) => {
+      if (params['kind'] === undefined) throw new UsageError('missing required --kind')
+      if (params['pane_id'] === undefined) throw new UsageError('missing required --pane')
+      if (Array.isArray(params['args']) && params['args'].length === 0) delete params['args']
+      return params
+    },
+    run: agentStartFlow
+  },
+  {
+    path: ['agent', 'explain'], method: 'agent.explain', id: 'cli:agent:explain',
+    positionals: [{ param: 'target', kind: 'string', optional: true }],
+    flags: {
+      '--json': { param: '__json', kind: 'bool', value: true },
+      '--format': { param: '__json', kind: 'string', choices: ['text', 'json'], map: (value) => value === 'json' },
+      '--verbose': { param: '__verbose', kind: 'bool', value: true },
+      '-v': { param: '__verbose', kind: 'bool', value: true },
+      '--file': { param: '__file', kind: 'string' },
+      '--agent': { param: '__agent', kind: 'string' }
+    },
+    finish: (params) => {
+      if (params['__file'] !== undefined) throw new UsageError('agent explain --file is not supported yet; explain a live target instead')
+      if (params['__agent'] !== undefined) throw new UsageError('--agent is only valid with --file')
+      if (params['target'] === undefined) throw new UsageError('usage: herdr agent explain <target> [--json]')
+      return params
+    },
+    run: agentExplainFlow
+  },
   {
     path: ['agent', 'wait'], method: 'agent.wait', waits: true,
     positionals: [{ param: 'target', kind: 'string' }],
@@ -280,7 +470,7 @@ export function buildHerdrRequest(
   command: HerdrCommand,
   args: readonly string[],
   env: NodeJS.ProcessEnv = process.env
-): { id: string; method: string; params: Record<string, unknown> } {
+): HerdrRequest {
   const params: Record<string, unknown> = { ...(command.defaults ?? {}) }
   const positionals: string[] = []
   let explicitPane: string | undefined
@@ -293,13 +483,14 @@ export function buildHerdrRequest(
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] as string
     if (arg === '--') {
-      positionals.push(...args.slice(i + 1))
+      if (command.rest !== undefined) params[command.rest] = args.slice(i + 1)
+      else positionals.push(...args.slice(i + 1))
       break
     }
     const [name, inline] = arg.startsWith('--') && arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined]
     // herdr's output is JSON already; `--json` (which herdr-file-viewer passes to
     // `pane list`) asks for what every command prints anyway.
-    if (name === '--json') continue
+    if (name === '--json' && command.flags?.['--json'] === undefined) continue
     if (command.paneTarget !== undefined && name === '--current') {
       current = true
       currentAt = order++
@@ -336,6 +527,11 @@ export function buildHerdrRequest(
       case 'list':
         params[flag.param] = [...((params[flag.param] as unknown[] | undefined) ?? []), flag.map === undefined ? raw : flag.map(raw)]
         break
+      case 'map': {
+        const [key, value] = flag.entry === undefined ? [raw, raw] : flag.entry(raw)
+        params[flag.param] = { ...((params[flag.param] as Record<string, unknown> | undefined) ?? {}), [key]: value }
+        break
+      }
       case 'env': {
         const eq = raw.indexOf('=')
         if (eq <= 0) throw new UsageError(`invalid ${name}: ${raw} (expected KEY=VALUE)`)
@@ -447,9 +643,13 @@ export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEn
     process.stderr.write(`${error.message}\n`)
     return 2
   }
+  const socket = herdrSocket(env, dataRoot)
+  const timeout = command.waits === true ? null : 30_000
   let response: unknown
+  let text: string | undefined
   try {
-    response = await sendHerdrRequest(herdrSocket(env, dataRoot), request, command.waits === true ? null : 30_000)
+    if (command.run !== undefined) ({ response, text } = await command.run(request, (next) => sendHerdrRequest(socket, next, timeout)))
+    else response = await sendHerdrRequest(socket, request, timeout)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     const message = code === 'ENOENT' || code === 'ECONNREFUSED' ? 'herdr server is not running' : error instanceof Error ? error.message : String(error)
@@ -457,6 +657,99 @@ export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEn
     return 1
   }
   const hasError = typeof response === 'object' && response !== null && 'error' in response
-  ;(hasError ? process.stderr : process.stdout).write(`${JSON.stringify(response)}\n`)
-  return hasError ? 1 : 0
+  if (hasError) {
+    process.stderr.write(`${JSON.stringify(response)}\n`)
+    return 1
+  }
+  if (text !== undefined) process.stdout.write(text)
+  else if (command.output === 'read') {
+    const read = (response as { result?: { read?: { text?: unknown } } }).result?.read?.text
+    if (typeof read === 'string') process.stdout.write(read)
+  } else if (command.output !== 'quiet') process.stdout.write(`${JSON.stringify(response)}\n`)
+  return 0
+}
+
+// ---- multi-request commands -------------------------------------------------------
+
+const cliError = (id: string, code: string, message: string) => ({ id, error: { code, message } })
+
+/**
+ * herdr's `agent start` CLI (`src/cli/agent.rs` `agent_start` / `wait_for_named_agent`):
+ * start, then poll the agent by name every 100 ms until it is ready for input, has
+ * become something else, is blocked, or the start timeout passes.
+ */
+async function agentStartFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown }> {
+  const name = String(request.params['name'])
+  const paneId = String(request.params['pane_id'])
+  const kindLabel = String(request.params['kind']).trim().toLowerCase()
+  const timeoutMs = typeof request.params['timeout_ms'] === 'number' ? request.params['timeout_ms'] : 30_000
+  const started = (await send(request)) as { result?: { agent?: Record<string, unknown> } }
+  if (started.result?.agent === undefined) return { response: started }
+  const terminal = started.result.agent['terminal_id']
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    if (Date.now() >= deadline) {
+      await send({ id: 'cli:agent:start:timeout', method: 'agent.get', params: { target: name } }).catch(() => undefined)
+      return { response: cliError('cli:agent:start', 'timeout', 'timed out waiting for agent startup') }
+    }
+    let got = (await send({ id: 'cli:agent:start', method: 'agent.get', params: { target: name } })) as { result?: { agent?: Record<string, unknown> } }
+    if (got.result === undefined) got = (await send({ id: 'cli:agent:start', method: 'agent.get', params: { target: paneId } })) as typeof got
+    const agent = got.result?.agent
+    if (agent !== undefined) {
+      const lost = cliError('cli:agent:start', 'agent_name_not_found', `named agent ${name} no longer owns the target terminal`)
+      if (agent['terminal_id'] !== terminal) return { response: lost }
+      if (typeof agent['agent'] === 'string' && agent['agent'] !== kindLabel) {
+        return { response: cliError('cli:agent:start', 'agent_kind_mismatch', `expected ${kindLabel}, detected ${agent['agent']}`) }
+      }
+      if (agent['name'] !== name) return { response: lost }
+      const status = agent['agent_status']
+      if (status === 'blocked') return { response: cliError('cli:agent:start', 'agent_not_ready', `agent ${name} is blocked during startup and is not ready for prompts`) }
+      if ((status === 'idle' || status === 'done') && agent['interactive_ready'] === true) return { response: { ...started, result: { ...started.result, agent } } }
+      if ((status === 'idle' || status === 'done') && agent['launch_pending'] !== true) {
+        return { response: cliError('cli:agent:start', 'agent_start_failed', 'agent process exited before becoming interactive') }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+/** herdr's `agent explain` output: a summary, `--verbose` for the evidence, `--json` raw. */
+async function agentExplainFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown; text?: string }> {
+  const { __json, __verbose, ...params } = request.params
+  const response = (await send({ ...request, params })) as { result?: { explain?: Record<string, unknown> } }
+  const explain = response.result?.explain
+  if (explain === undefined) return { response }
+  if (__json === true) return { response, text: `${JSON.stringify(explain)}\n` }
+  const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
+  const lines = [
+    `agent: ${str(explain['agent'], 'unknown')}`,
+    `state: ${str(explain['state'], 'unknown')}`,
+    `manifest: ${str(explain['manifest_source'], 'none')} ${str(explain['manifest_version'], 'unknown')}`
+  ]
+  const rules = Array.isArray(explain['evaluated_rules']) ? (explain['evaluated_rules'] as Record<string, unknown>[]) : []
+  const matched = explain['matched_rule'] as Record<string, unknown> | null
+  if (matched !== null && typeof matched === 'object') {
+    lines.push(`rule: ${str(matched['id'], '-')} (region=${str(matched['region'], '-')} priority=${Number(matched['priority'] ?? 0)})`)
+    const preview = (rules.find((rule) => rule['id'] === matched['id'])?.['evidence'] as Record<string, unknown> | undefined)?.['region_preview']
+    if (typeof preview === 'string' && preview.length > 0) lines.push(`evidence: ${JSON.stringify(preview)}`)
+  } else lines.push('rule: none')
+  for (const key of ['fallback_reason', 'screen_detection_skip_reason', 'skipped_update_reason', 'warning'] as const) {
+    if (typeof explain[key] === 'string') lines.push(`${key === 'warning' ? 'warning' : key}: ${explain[key] as string}`)
+  }
+  if (__verbose === true) {
+    lines.push(`visible: idle=${explain['visible_idle'] === true} blocker=${explain['visible_blocker'] === true} working=${explain['visible_working'] === true}`)
+    lines.push(`cached_remote_version: ${str(explain['cached_remote_version'], 'none')}`)
+    lines.push(`local_override_shadowing_remote: ${explain['local_override_shadowing_remote'] === true}`)
+    for (const key of ['remote_update_status', 'remote_update_error'] as const) if (typeof explain[key] === 'string') lines.push(`${key}: ${explain[key] as string}`)
+    if (rules.length > 0) {
+      lines.push('evaluated_rules:')
+      for (const rule of rules) {
+        const evidence = (rule['evidence'] ?? {}) as Record<string, unknown>
+        lines.push(`  ${rule['matched'] === true ? '\u2713' : '\u2717'} ${str(rule['id'], '-')} priority=${Number(rule['priority'] ?? 0)} region=${str(rule['region'], '-')} state=${str(rule['state'], 'unknown')}`)
+        lines.push(`    matchers: contains=${JSON.stringify(evidence['contains'] ?? [])} regex=${JSON.stringify(evidence['regex'] ?? [])} line_regex=${JSON.stringify(evidence['line_regex'] ?? [])} all=${Number(evidence['all_count'] ?? 0)} any=${Number(evidence['any_count'] ?? 0)} not=${Number(evidence['not_count'] ?? 0)}`)
+        lines.push(`    region: bytes=${Number(evidence['region_bytes'] ?? 0)} preview=${JSON.stringify(evidence['region_preview'] ?? '')}`)
+      }
+    }
+  }
+  return { response, text: `${lines.join('\n')}\n` }
 }

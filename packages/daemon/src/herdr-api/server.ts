@@ -14,8 +14,9 @@ import { chmodSync, existsSync, unlinkSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { createFrameDecoder, encodeFrame } from '@leap-chorus/protocol'
 import { RequestError } from '../rpc/params.js'
-import { METHODS, type HerdrContext } from './methods.js'
-import { EventHub } from './events.js'
+import { METHODS, type HerdrContext, type HerdrHost } from './methods.js'
+import { AgentBook } from './agents.js'
+import { bookEvents, EventHub } from './events.js'
 import { areaOf } from './layout.js'
 import { Snapshot } from './shapes.js'
 import { Streams } from './streams.js'
@@ -24,21 +25,40 @@ export class HerdrApiServer {
   private readonly sockets = new Set<Socket>()
   readonly hub = new EventHub()
   private readonly streams: Streams
+  private readonly context: HerdrContext
+  private readonly agents = new AgentBook()
 
   private constructor(
     readonly socketPath: string,
     private readonly server: Server,
-    private readonly context: HerdrContext
+    host: HerdrHost
   ) {
-    this.streams = new Streams(context, this.hub)
+    this.context = { ...host, agents: this.agents, notify: (change) => this.notify(change) }
+    this.streams = new Streams(this.context, this.hub)
     // The baseline the first change is compared with.
-    this.hub.observe(new Snapshot(context.model.runtime.snapshot()))
+    this.agents.observe(host.model.runtime.snapshot())
+    this.hub.observe(this.snapshot())
+    // A launch deadline or a metadata expiry passed: reconcile as for a model change.
+    this.agents.onWake = () => this.modelChanged()
     server.on('connection', (socket) => this.accept(socket))
+  }
+
+  private snapshot(): Snapshot {
+    return new Snapshot(this.context.model.runtime.snapshot(), this.agents)
   }
 
   /** The session model changed: derive herdr's events, then re-check the waits. */
   modelChanged(): void {
-    this.hub.observe(new Snapshot(this.context.model.runtime.snapshot()), areaOf(this.context.model))
+    const changed = this.agents.observe(this.context.model.runtime.snapshot())
+    const snapshot = this.snapshot()
+    this.hub.observe(snapshot, areaOf(this.context.model))
+    for (const event of bookEvents(snapshot, changed)) this.hub.push(event)
+    this.streams.modelChanged()
+  }
+
+  /** A change only the agent book holds (a name, metadata, tokens). */
+  private notify(change: { panes?: readonly string[]; workspaces?: readonly string[] }): void {
+    for (const event of bookEvents(this.snapshot(), change)) this.hub.push(event)
     this.streams.modelChanged()
   }
 
@@ -55,7 +75,7 @@ export class HerdrApiServer {
   }
   private outputTimer: NodeJS.Timeout | null = null
 
-  static async start(socketPath: string, context: HerdrContext): Promise<HerdrApiServer> {
+  static async start(socketPath: string, context: HerdrHost): Promise<HerdrApiServer> {
     // The daemon's instance lock is already held, so a file here is a crash leftover.
     if (existsSync(socketPath)) unlinkSync(socketPath)
     const server = createServer()
@@ -71,6 +91,7 @@ export class HerdrApiServer {
   }
 
   async close(): Promise<void> {
+    this.agents.dispose()
     if (this.outputTimer !== null) clearTimeout(this.outputTimer)
     for (const socket of this.sockets) socket.destroy()
     await new Promise<void>((resolve) => this.server.close(() => resolve()))
@@ -133,7 +154,8 @@ export class HerdrApiServer {
 const STREAMING: Readonly<Record<string, (streams: Streams, params: Record<string, unknown>, signal: AbortSignal) => Promise<{ type: string } & Record<string, unknown>>>> = {
   'events.wait': (streams, params, signal) => streams.eventsWait(params, signal),
   'pane.wait_for_output': (streams, params, signal) => streams.paneWaitForOutput(params, signal),
-  'agent.wait': (streams, params, signal) => streams.agentWait(params, signal)
+  'agent.wait': (streams, params, signal) => streams.agentWait(params, signal),
+  'agent.prompt': (streams, params, signal) => streams.agentPrompt(params, signal)
 }
 
 /** Our internal codes carry a `leap_chorus_` prefix; herdr's are the bare names. */

@@ -21,6 +21,19 @@ import { MAX_EVENTS } from './events.js'
 import { resolvePaneId } from './ids.js'
 import { readPane, type HerdrContext } from './methods.js'
 import { Snapshot, type AgentStatus } from './shapes.js'
+import { agentInfoFor, resolveAgentTarget, submitPrompt, validatePrompt } from './agent-api.js'
+
+/** herdr's `AGENT_PROMPT_EFFECT_TIMEOUT_MS`. */
+const PROMPT_EFFECT_TIMEOUT_MS = 5_000
+
+/** herdr's `agent_wait_statuses`: the given states, or idle, done, blocked. */
+function untilOf(raw: unknown): AgentStatus[] {
+  if (!Array.isArray(raw) || raw.length === 0) return ['idle', 'done', 'blocked']
+  return raw.map((value) => {
+    if (!STATUSES.includes(value as AgentStatus)) throw new RequestError('invalid_request', `unknown status ${String(value)}`)
+    return value as AgentStatus
+  })
+}
 
 type Params = Record<string, unknown>
 const LIFECYCLE = new Set([
@@ -127,7 +140,9 @@ export class Streams {
           if (wanted !== undefined && wanted !== null && info.agent_status !== wanted) return
           push({ event: 'pane.agent_status_changed', data: {
             pane_id: info.pane_id, workspace_id: info.workspace_id, agent_status: info.agent_status,
-            agent: info.agent, title: info.title, display_agent: info.agent, state_labels: {}
+            agent: info.agent, title: info.title,
+            ...(info.display_agent === undefined ? {} : { display_agent: info.display_agent }),
+            ...(info.state_labels === undefined ? {} : { state_labels: info.state_labels })
           } })
         }
       })
@@ -257,15 +272,9 @@ export class Streams {
   async agentWait(params: Params, signal?: AbortSignal): Promise<{ type: string } & Record<string, unknown>> {
     const target = params['target']
     if (typeof target !== 'string') throw new RequestError('invalid_request', 'missing field `target`')
-    const paneId = this.resolveAgent(target)
-    const untilRaw = params['until']
-    const until: AgentStatus[] = Array.isArray(untilRaw) && untilRaw.length > 0
-      ? untilRaw.map((value) => {
-        if (!STATUSES.includes(value as AgentStatus)) throw new RequestError('invalid_request', `unknown status ${String(value)}`)
-        return value as AgentStatus
-      })
-      // herdr's default (`src/api/wait.rs` `agent_wait_statuses`).
-      : ['idle', 'done', 'blocked']
+    // herdr's `resolve_agent_target`: a pane hosting an agent, or a unique agent name.
+    const paneId = resolveAgentTarget(this.context, target).paneId
+    const until = untilOf(params['until'])
     // Pinned to the terminal that runs the agent now: a replacement does not count.
     const terminal = this.paneInfo(paneId)?.terminal_id
     return await this.wait(params['timeout_ms'], () => {
@@ -273,30 +282,82 @@ export class Streams {
       if (info === undefined || info.agent === null || info.terminal_id !== terminal) {
         throw new RequestError('agent_not_running', 'agent is no longer running in the target pane')
       }
-      return until.includes(info.agent_status) ? { type: 'agent_info', agent: agentInfo(info) } : null
+      return until.includes(info.agent_status) ? { type: 'agent_info', agent: agentInfoFor(this.context, paneId) } : null
     }, signal)
+  }
+
+  /**
+   * `agent.prompt` (herdr's `handle_deferred_agent_api_request` and, with `wait`,
+   * `src/api/wait.rs` `prompt_agent`): write the text, Enter after 300 ms, answer
+   * `agent_prompted`. With `wait`, a prompt sent to an agent that was not already
+   * working must show `working` or `blocked` within 5 s (`agent_prompt_stalled`), then
+   * the first of the `until` states (default idle, done, blocked) answers.
+   */
+  async agentPrompt(params: Params, signal?: AbortSignal): Promise<{ type: string } & Record<string, unknown>> {
+    const waitRaw = params['wait']
+    const wait = waitRaw === undefined || waitRaw === null ? null : (waitRaw as Params)
+    if (wait !== null && (typeof waitRaw !== 'object' || Array.isArray(waitRaw))) throw new RequestError('invalid_request', '`wait` must be an object')
+    const until = untilOf(wait?.['until'])
+    const totalMs = wait?.['timeout_ms']
+    if (totalMs !== undefined && totalMs !== null && (typeof totalMs !== 'number' || totalMs < 0)) throw new RequestError('invalid_request', '`timeout_ms` must be a non-negative integer')
+    const started = Date.now()
+    const remaining = (): number | null => (typeof totalMs === 'number' ? Math.max(0, totalMs - (Date.now() - started)) : null)
+
+    const { pane, text, agent: before } = validatePrompt(this.context, params)
+    try {
+      await submitPrompt(this.context, pane, text)
+    } catch (error) {
+      if (error instanceof RequestError) throw error
+      throw new RequestError('agent_prompt_failed', error instanceof Error ? error.message : String(error))
+    }
+    if (wait === null) return { type: 'agent_prompted', agent: before }
+
+    const current = () => agentInfoFor(this.context, pane.paneId)
+    const prompted = current()
+    if (prompted === undefined || prompted['terminal_id'] !== before['terminal_id'] || (before['name'] !== undefined && prompted['name'] !== before['name'])) {
+      throw new RequestError('agent_not_running', 'agent is no longer running in the target pane')
+    }
+    const pinned = (): Record<string, unknown> => {
+      const info = current()
+      if (info === undefined || info['agent'] === null || info['terminal_id'] !== before['terminal_id']) {
+        throw new RequestError('agent_not_running', 'agent is no longer running in the target pane')
+      }
+      return info
+    }
+    let latest = prompted
+    const active = (status: unknown): boolean => status === 'working' || status === 'blocked'
+    if (!(before['agent_status'] === 'working' || active(prompted['agent_status']))) {
+      const left = remaining()
+      const gateMs = left !== null && left <= PROMPT_EFFECT_TIMEOUT_MS ? left : PROMPT_EFFECT_TIMEOUT_MS
+      const baseline = Number(prompted['state_change_seq'])
+      try {
+        latest = await this.wait(gateMs, () => {
+          const info = pinned()
+          return active(info['agent_status']) && Number(info['state_change_seq']) > baseline ? info : null
+        }, signal)
+      } catch (error) {
+        if (!(error instanceof RequestError) || error.code !== 'timeout') throw error
+        if (left !== null && left <= PROMPT_EFFECT_TIMEOUT_MS) throw new RequestError('timeout', 'timed out waiting for agent status')
+        throw new RequestError('agent_prompt_stalled', `agent prompt produced no observed working or blocked state within ${PROMPT_EFFECT_TIMEOUT_MS} ms; current status is ${String(current()?.['agent_status'] ?? 'unknown')}`)
+      }
+    }
+    if (until.includes(latest['agent_status'] as AgentStatus)) return { type: 'agent_prompted', agent: latest }
+    try {
+      const settled = await this.wait(remaining(), () => {
+        const info = pinned()
+        return until.includes(info['agent_status'] as AgentStatus) ? info : null
+      }, signal)
+      return { type: 'agent_prompted', agent: settled }
+    } catch (error) {
+      if (error instanceof RequestError && error.code === 'timeout') throw new RequestError('timeout', 'timed out waiting for agent status')
+      throw error
+    }
   }
 
   // ---- helpers --------------------------------------------------------------------
 
-  /** A pane id, or the one pane running the named agent (`claude`). */
-  resolveAgent(target: string): string {
-    const state = this.context.model.runtime.snapshot()
-    let paneId: string | undefined
-    try {
-      paneId = resolvePaneId(state, target)
-    } catch {
-      const running = state.panes.filter((pane) => pane.agent === target)
-      if (running.length > 1) throw new RequestError('agent_ambiguous', `${running.length} panes run ${target}; pass a pane id`)
-      paneId = running[0]?.paneId
-    }
-    const pane = paneId === undefined ? undefined : state.panes.find((candidate) => candidate.paneId === paneId)
-    if (pane === undefined || (pane.agent ?? null) === null) throw new RequestError('agent_not_found', `no agent at ${target}`)
-    return pane.paneId
-  }
-
   private paneInfo(paneId: string) {
-    const snapshot = new Snapshot(this.context.model.runtime.snapshot())
+    const snapshot = new Snapshot(this.context.model.runtime.snapshot(), this.context.agents)
     const pane = snapshot.pane(paneId)
     return pane === undefined || snapshot.tabFor(paneId) === undefined ? undefined : snapshot.paneInfo(pane)
   }
@@ -361,16 +422,6 @@ function nested(data: Record<string, unknown>, key: string): unknown {
     if (typeof inner === 'object' && inner !== null && key in inner) return (inner as Params)[key]
   }
   return undefined
-}
-
-/** herdr's `AgentInfo`, from a `PaneInfo`. Fields we have no source for are left out. */
-export function agentInfo(pane: ReturnType<Snapshot['paneInfo']>): Record<string, unknown> {
-  return {
-    pane_id: pane.pane_id, workspace_id: pane.workspace_id, tab_id: pane.tab_id, terminal_id: pane.terminal_id,
-    focused: pane.focused, revision: pane.revision, agent: pane.agent, agent_status: pane.agent_status,
-    display_agent: pane.agent, title: pane.title, terminal_title: pane.terminal_title, cwd: pane.cwd,
-    name: null, state_change_seq: pane.revision, state_labels: {}
-  }
 }
 
 function write(socket: Socket, message: unknown): void {

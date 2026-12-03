@@ -14,6 +14,7 @@ import type {
   WorkspaceRecord
 } from '@leap-chorus/protocol'
 import { publicPaneId, publicTabId, publicWorkspaceId } from './ids.js'
+import type { AgentBook, AgentSessionInfo } from './agents.js'
 
 export type AgentStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown'
 
@@ -26,6 +27,8 @@ export interface WorkspaceInfo {
   tab_count: number
   active_tab_id: string
   agent_status: AgentStatus
+  /** Reported with `workspace.report_metadata`; omitted when empty, as herdr omits it. */
+  tokens?: Record<string, string>
 }
 
 export interface TabInfo {
@@ -51,13 +54,21 @@ export interface PaneInfo {
   title: string | null
   terminal_title: string | null
   cwd: string | null
+  display_agent?: string
+  state_labels?: Record<string, string>
+  tokens?: Record<string, string>
+  agent_session?: AgentSessionInfo
 }
 
 /** Where every pane sits, from the tab layouts. */
 export class Snapshot {
   private readonly tabOfPane = new Map<string, TabRecord>()
 
-  constructor(readonly state: SessionStateSnapshot) {
+  /**
+   * `book` adds what herdr keeps per terminal and we keep beside the model (agent
+   * names, reported metadata, tokens; `agents.ts`). Without one, those fields are absent.
+   */
+  constructor(readonly state: SessionStateSnapshot, readonly book?: AgentBook) {
     for (const tab of state.tabs) for (const paneId of panesOf(tab.layout)) this.tabOfPane.set(paneId, tab)
   }
 
@@ -107,7 +118,8 @@ export class Snapshot {
       pane_count: panes.length,
       tab_count: tabs.length,
       active_tab_id: publicTabId(workspace.workspaceId, workspace.activeTabId),
-      agent_status: rollUp(panes)
+      agent_status: rollUp(panes),
+      ...nonEmpty('tokens', this.book?.workspaceTokens(workspace.workspaceId))
     }
   }
 
@@ -128,6 +140,10 @@ export class Snapshot {
   paneInfo(pane: PaneRecord): PaneInfo {
     const tab = this.tabFor(pane.paneId)
     const workspaceId = tab?.workspaceId ?? ''
+    const extras = this.book?.extras(pane)
+    // herdr's `title` and `display_agent` are the newest reported metadata; without
+    // any, ours fall back to the label / terminal title and the agent label (named).
+    const displayAgent = extras?.displayAgent ?? pane.agent ?? null
     return {
       pane_id: publicPaneId(workspaceId, pane.paneId),
       workspace_id: publicWorkspaceId(workspaceId),
@@ -138,11 +154,19 @@ export class Snapshot {
       agent: pane.agent ?? null,
       agent_status: status(pane.agentStatus),
       label: pane.label,
-      title: pane.label ?? pane.title,
+      title: extras?.title ?? pane.label ?? pane.title,
       terminal_title: pane.title,
-      cwd: pane.cwd.length === 0 ? null : pane.cwd
+      cwd: pane.cwd.length === 0 ? null : pane.cwd,
+      ...(displayAgent === null ? {} : { display_agent: displayAgent }),
+      ...nonEmpty('state_labels', extras?.stateLabels),
+      ...nonEmpty('tokens', extras?.tokens),
+      ...(extras?.session == null ? {} : { agent_session: extras.session })
     }
   }
+}
+
+function nonEmpty<K extends string>(key: K, value: Record<string, string> | undefined): Partial<Record<K, Record<string, string>>> {
+  return value === undefined || Object.keys(value).length === 0 ? {} : ({ [key]: value } as Record<K, Record<string, string>>)
 }
 
 export function panesOf(node: WireLayoutNode): string[] {

@@ -311,6 +311,8 @@ export class DaemonServer {
           model: daemon.modelContext(),
           version: HERDR_COMPAT_VERSION,
           stop: () => daemon.options.onShutdownRequested?.(),
+          // No plugin enable/disable yet (phase 20): an installed plugin is enabled.
+          plugin: (id) => (new PluginStore(daemon.paths.dataRoot).get(id) === null ? null : { enabled: true }),
           reloadConfig: () => {
             const result = daemon.reloadConfig({})
             return { ok: result.errors.length === 0, problems: [...result.problems, ...result.errors.map((message) => ({ message }))] }

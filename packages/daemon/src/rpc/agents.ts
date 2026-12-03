@@ -47,7 +47,7 @@ export function agentReport(context: ModelContext, params: Params): AgentReportR
   const paneId = requireString(params, 'paneId')
   // `source` is required but unused for routing: it names which integration is
   // speaking, which is what makes a misbehaving hook identifiable in a log.
-  requireString(params, 'source')
+  const source = requireString(params, 'source')
   const agent = requireString(params, 'agent')
   const seq = requireNumber(params, 'seq')
   const state = optionalEnum(params, 'state', REPORTABLE_STATES)
@@ -58,6 +58,7 @@ export function agentReport(context: ModelContext, params: Params): AgentReportR
     agent,
     state,
     seq,
+    source,
     ...(agentSessionId === undefined ? {} : { agentSessionId })
   })
   return { accepted, revision: context.runtime.state.revision }

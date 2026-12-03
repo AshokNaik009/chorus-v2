@@ -13,11 +13,11 @@ remote (phase 6) and the mobile layout.
 
 | Surface | Done | In scope | % | Excluded |
 |---|---|---|---|---|
-| Socket API methods | 53 | 100 | 53% | 2 |
-| Subscription events | 20 | 26 | 77% | 0 |
-| CLI leaf commands | 36 | 96 | 38% | 6 |
+| Socket API methods | 70 | 100 | 70% | 2 |
+| Subscription events | 21 | 26 | 81% | 0 |
+| CLI leaf commands | 50 | 96 | 52% | 6 |
 | Config keys | 4 | 205 | 2% | 6 |
-| **All** | **113** | **427** | **26%** | |
+| **All** | **145** | **427** | **34%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
@@ -26,17 +26,17 @@ overlays. Those land with phases 16–18.
 
 | Item | Status | Note |
 |---|---|---|
-| `agent.explain` | — |  |
-| `agent.focus` | — |  |
-| `agent.get` | — |  |
-| `agent.list` | — |  |
-| `agent.prompt` | — |  |
-| `agent.read` | — |  |
-| `agent.rename` | — |  |
-| `agent.send_keys` | — |  |
-| `agent.start` | — |  |
-| `agent.view.clear` | — |  |
-| `agent.view.set` | — |  |
+| `agent.explain` | **done** |  |
+| `agent.focus` | **done** |  |
+| `agent.get` | **done** |  |
+| `agent.list` | **done** |  |
+| `agent.prompt` | **done** |  |
+| `agent.read` | **done** |  |
+| `agent.rename` | **done** |  |
+| `agent.send_keys` | **done** |  |
+| `agent.start` | **done** |  |
+| `agent.view.clear` | **done** |  |
+| `agent.view.set` | **done** |  |
 | `agent.wait` | **done** |  |
 | `client.window_title.clear` | — |  |
 | `client.window_title.set` | — |  |
@@ -52,7 +52,7 @@ overlays. Those land with phases 16–18.
 | `layout.set_split_ratio` | **done** |  |
 | `notification.show` | — |  |
 | `pane.clear` | **done** |  |
-| `pane.clear_agent_authority` | — |  |
+| `pane.clear_agent_authority` | **done** |  |
 | `pane.close` | **done** |  |
 | `pane.copy_motion` | **done** |  |
 | `pane.copy_search` | **done** |  |
@@ -71,11 +71,11 @@ overlays. Those land with phases 16–18.
 | `pane.neighbor` | **done** |  |
 | `pane.process_info` | **done** |  |
 | `pane.read` | **done** |  |
-| `pane.release_agent` | — |  |
+| `pane.release_agent` | **done** |  |
 | `pane.rename` | **done** |  |
-| `pane.report_agent` | — |  |
-| `pane.report_agent_session` | — |  |
-| `pane.report_metadata` | — |  |
+| `pane.report_agent` | **done** |  |
+| `pane.report_agent_session` | **done** |  |
+| `pane.report_metadata` | **done** |  |
 | `pane.resize` | **done** |  |
 | `pane.scroll` | **done** |  |
 | `pane.selection.read` | **done** |  |
@@ -123,7 +123,7 @@ overlays. Those land with phases 16–18.
 | `workspace.move` | **done** |  |
 | `workspace.move_block` | — |  |
 | `workspace.rename` | **done** |  |
-| `workspace.report_metadata` | — |  |
+| `workspace.report_metadata` | **done** |  |
 | `worktree.create` | — |  |
 | `worktree.list` | — |  |
 | `worktree.open` | — |  |
@@ -154,7 +154,7 @@ Lifecycle events are derived by diffing successive session snapshots
 | `workspace_closed` | **done** |  |
 | `workspace_created` | **done** |  |
 | `workspace_focused` | **done** |  |
-| `workspace_metadata_updated` | — |  |
+| `workspace_metadata_updated` | **done** |  |
 | `workspace_moved` | **done** |  |
 | `workspace_renamed` | **done** |  |
 | `workspace_reordered` | — |  |
@@ -198,7 +198,7 @@ Lifecycle events are derived by diffing successive session snapshots
 | Workspaces | `workspace get` | **done** |  |
 | Workspaces | `workspace focus` | **done** |  |
 | Workspaces | `workspace rename` | **done** |  |
-| Workspaces | `workspace report-metadata` | — |  |
+| Workspaces | `workspace report-metadata` | **done** |  |
 | Workspaces | `workspace close` | **done** |  |
 | Worktrees | `worktree list` | — |  |
 | Worktrees | `worktree create` | — |  |
@@ -230,21 +230,21 @@ Lifecycle events are derived by diffing successive session snapshots
 | Panes | `pane send-text` | **done** |  |
 | Panes | `pane send-keys` | **done** |  |
 | Panes | `pane run` | **done** |  |
-| Panes | `pane report-agent` | — |  |
-| Panes | `pane report-agent-session` | — |  |
-| Panes | `pane release-agent` | — |  |
-| Panes | `pane report-metadata` | — |  |
-| Agents | `agent list` | — |  |
-| Agents | `agent get` | — |  |
-| Agents | `agent read` | — |  |
-| Agents | `agent send-keys` | — |  |
-| Agents | `agent prompt` | — |  |
-| Agents | `agent rename` | — |  |
-| Agents | `agent focus` | — |  |
+| Panes | `pane report-agent` | **done** |  |
+| Panes | `pane report-agent-session` | **done** |  |
+| Panes | `pane release-agent` | **done** |  |
+| Panes | `pane report-metadata` | **done** |  |
+| Agents | `agent list` | **done** |  |
+| Agents | `agent get` | **done** |  |
+| Agents | `agent read` | **done** |  |
+| Agents | `agent send-keys` | **done** |  |
+| Agents | `agent prompt` | **done** |  |
+| Agents | `agent rename` | **done** |  |
+| Agents | `agent focus` | **done** |  |
 | Agents | `agent wait` | **done** |  |
 | Agents | `agent attach` | — |  |
-| Agents | `agent start` | — |  |
-| Agents | `agent explain` | — |  |
+| Agents | `agent start` | **done** |  |
+| Agents | `agent explain` | **done** |  |
 | Direct terminal attach | `terminal attach` | — |  |
 | Direct terminal attach | `terminal session control` | — |  |
 | Direct terminal attach | `terminal session observe` | — |  |

@@ -178,16 +178,115 @@ Divergences, named:
   alias behaviour for free.
 
 Not touched: `pane.zoom` still answers our earlier `{zoom: {pane_id, zoomed}}`, not
-herdr's `PaneZoomResult` with `layout`; left for the slice that revisits it.
+herdr's `PaneZoomResult` with `layout`; fixed in the fourth slice.
 
 Score after this slice: methods 53/100, events 20/26, CLI 36/96, config 4/205
 (all 113/427, from 86).
 
+## Done (fourth slice): agents and reports
+
+Methods (17): `agent.{list,get,read,explain,send_keys,prompt,rename,focus,start}`,
+`agent.view.{set,clear}`, `pane.{report_agent,report_agent_session,report_metadata,
+release_agent,clear_agent_authority}`, `workspace.report_metadata`. Result tags, field
+omission and error codes follow `src/app/api/agents.rs`, `agent_view.rs`, `panes.rs`,
+`workspaces.rs` and `src/api/wait.rs` (`prompt_agent`): `agent_not_found`,
+`agent_target_ambiguous`, `agent_not_ready`, `agent_blocked`, `empty_agent_prompt`,
+`agent_prompt_stalled`, `agent_name_taken`, `invalid_agent_name`, `agent_launch_pending`,
+`unsupported_agent_kind`, `invalid_agent_argument`, `invalid_agent_timeout`,
+`agent_pane_not_found|busy|unavailable`, `agent_explain_unavailable`, `invalid_agent`,
+`invalid_resume_argv`, `resume_not_accepted`, `invalid_metadata_source|ttl|token|request`,
+`invalid_state_label`, `metadata_token_limit`, `metadata_sequence_source_limit`,
+`invalid_agent_view`, `plugin_not_found`.
+
+- **The agent book** (`herdr-api/agents.ts`). What herdr keeps on its `TerminalState`
+  and we had nowhere: agent names, managed launches, per-source display metadata
+  (title, display agent, state labels, newest wins, TTL), pane and workspace tokens
+  (per-source `seq`, 16 per request, 32 per resource, 32 sequenced sources), the
+  reported agent session and resume argv, and the agent view. Keyed by pane, pinned to
+  the terminal: a replaced terminal starts empty. `Snapshot` takes it, so `PaneInfo`
+  now carries `display_agent`, `state_labels`, `tokens`, `agent_session`, and
+  `WorkspaceInfo` `tokens` (omitted when empty, as herdr omits them). It also counts
+  status changes: `AgentInfo.state_change_seq` is now herdr's global state-change
+  counter (was the pane revision), with `completion_seq` on working → idle.
+- **Targets** are herdr's `resolve_agent_target`: a pane hosting an agent or a unique
+  live name. `agent.wait` now uses it too: **behaviour change**, a bare agent kind
+  (`agent wait claude`) is no longer a target, as in herdr.
+- **Reused paths.** `pane.report_agent` goes through `SessionRuntime.noteAgentReport`
+  (our `agent.report`), now with herdr's optional `seq` and per-source freshness;
+  `release_agent` / `clear_agent_authority` drop the held hook report
+  (`releaseAgentReport`) and re-run detection. `agent.read` is `pane.read` (revision 0,
+  as herdr); `agent.explain` runs `@leap-chorus/detect`'s `explain` against the pane's
+  detection snapshot and answers herdr's JSON (matcher evidence from the manifest rule).
+- **Prompt**: text (bracketed when the pane asked), Enter 300 ms later; with `wait`, a
+  5 s activity gate (`agent_prompt_stalled`) then the `until` states. **Start**: refuses
+  unless the shell owns the foreground (`ps` tpgid), types the quoted argv, and is
+  pending until the expected agent is detected idle after the 3 s settle; blocked,
+  replaced, exited and the deadline are reconciled as herdr's
+  `reconcile_managed_agent_at`.
+- **Events.** Name, metadata and token changes push `pane_updated`;
+  `workspace.report_metadata` and token expiry push `workspace_metadata_updated` (now
+  derived: 21 of 26). `pane.agent_status_changed` carries the reported title, display
+  agent and state labels.
+- **`pane.zoom`** now answers herdr's `PaneZoomResult` (`changed`, `zoom_changed`,
+  `focus_changed`, `reason` `single_pane|already_zoomed|already_unzoomed`, `zoomed`,
+  `layout`), focusing the pane first as `apply_pane_zoom` does.
+- **CLI** (14 rows): `agent list|get|focus|read|send-keys|rename|prompt|start|explain`,
+  `pane report-agent|report-agent-session|release-agent|report-metadata`,
+  `workspace report-metadata`. Output as herdr's: reports are quiet on success,
+  `agent read` prints the text, `agent explain` prints herdr's summary (`--verbose`,
+  `--json`), `agent start` polls `agent.get` every 100 ms until ready (as
+  `wait_for_named_agent`), `agent prompt --wait` blocks. `--` gives `resume_argv` /
+  agent args; `--until`/`--timeout` without `--wait` is a usage error. herdr has no CLI
+  for `agent.view.*` or `pane.clear_agent_authority`, so neither do we.
+
+Verified on a scratch daemon (temp HOME and data root; a re-signed copy of `cat` named
+`claude` on the panes' PATH, which our detector reads as an idle claude): `pane zoom`
+`single_pane`, `already_unzoomed`, zoom on, `already_zoomed`, toggling from the other
+pane (`focus_changed`); `agent list` / `get` by pane and by name, `agent get claude` →
+`agent_not_found`; rename (invalid name, `--clear`/name usage exit 2, a non-agent pane,
+`agent_name_taken` with herdr's candidate text); `send-keys` (and `invalid_key`
+writing nothing), `read`, `prompt` (text then Enter in the pane), `prompt --wait`
+→ `agent_prompt_stalled` after 5 s and `timeout` at 2 s, `empty_agent_prompt`;
+`explain` text, `-v`, `--json`; `agent start` refusing a taken name, `pi`, a busy pane,
+`--timeout 3000`, then succeeding in ~3.3 s with `interactive_ready: true`; a
+subscription receiving `pane_updated` and `pane.agent_status_changed` (title, display
+agent, labels) on `report-metadata`, a stale `--seq` ignored, the validation errors,
+`workspace report-metadata` with `--ttl-ms 1500` showing tokens then a second
+`workspace_metadata_updated` without them on expiry; `report-agent` (label normalized,
+session id, resume argv, a stale seq ignored, `invalid_agent`, `invalid_resume_argv`,
+`resume_not_accepted`), `report-agent-session` (path), `release-agent` clearing the
+name and returning the pane to detection, `clear_agent_authority`; `agent.view.set`
+/ `clear` (source-guarded) and its errors; `agent wait reviewer`.
+
+Divergences, named:
+- The book is not persisted: a daemon restart forgets names, metadata, tokens, resume
+  argv (herdr saves names; it also resumes agents, which we do not).
+- `agent.start` supports the kinds our detector knows (claude, codex, opencode); the
+  other 21 need agent definitions (phase 18). Codex's prompt-ready signal is not read,
+  so a codex launch is ready on `idle` only.
+- "Is the agent still the foreground process" is our detection poll's verdict, not a
+  per-request foreground-job probe; `screen_detection_skipped` is always false (no
+  full-lifecycle hook authority); there is no seen state, so `done` remains our
+  "agent exited" and `agent.focus` marks nothing seen.
+- Hook freshness and authority are one held report per pane (herdr keeps several
+  sources); presentation guards (`--agent`, `--applies-to-source`) compare with it.
+- Without reported metadata, `title` and `display_agent` keep our fallbacks (label /
+  terminal title, agent label); herdr leaves them null.
+- The agent view is stored and answered; the TUI's sidebar does not apply it yet.
+  Plugin enablement does not exist yet (phase 20), so an installed plugin is enabled.
+- `agent explain --file` (local fixture) is refused with a usage error; `agent attach`
+  is direct terminal attach, not in this slice.
+- Existing rows `pane send-text|send-keys|run|read` still print the envelope; herdr
+  prints nothing / the text for them. Left for the CLI slice (item 5).
+
+Score after this slice: methods 70/100, events 21/26, CLI 50/96, config 4/205
+(all 145/427, from 113).
+
 ## Remaining, in order
 
 2. ~~`pane.{layout,neighbor,…,link.*}`, `layout.*`~~: done (third slice).
-3. `agent.*` (list, get, read, explain, send_keys, prompt, rename, focus, start, view),
-   `pane.report_*` / `release_agent` / `clear_agent_authority`, `workspace.report_metadata`.
+3. ~~`agent.*`, `pane.report_*` / `release_agent` / `clear_agent_authority`,
+   `workspace.report_metadata`~~: done (fourth slice).
 4. `worktree.*`, `workspace.move_block`, `session.snapshot`, `notification.show`,
    `client.window_title.*`, `integration.*`, `plugin.*`, `server.agent_manifests`.
 5. The CLI rows for each, `api schema` / `api snapshot`, `status`, `completion`.

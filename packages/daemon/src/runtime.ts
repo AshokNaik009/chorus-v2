@@ -343,13 +343,19 @@ export class SessionRuntime {
     paneId: string
     agent: string
     state: HookReport['state'] | undefined
-    seq: number
+    /** Absent means "always newer", as herdr treats a report without `seq`. */
+    seq?: number
     agentSessionId?: string
+    /** Which integration is speaking. Freshness is per source when one is given. */
+    source?: string
   }): boolean {
     const pane = this.state.panes.get(report.paneId)
     if (!pane) return false
     const previous = this.hookReports.get(report.paneId)
-    if (previous !== undefined && previous.agent === report.agent && report.seq <= previous.seq) return false
+    const sameReporter =
+      previous !== undefined &&
+      (report.source !== undefined && previous.source !== undefined ? previous.source === report.source : previous.agent === report.agent)
+    if (sameReporter && report.seq !== undefined && report.seq <= previous.seq) return false
 
     // A report with no state is a session-identity report: it says which conversation
     // is in this pane without claiming anything about what it is doing.
@@ -357,9 +363,10 @@ export class SessionRuntime {
       this.hookReports.set(report.paneId, {
         agent: report.agent,
         state: report.state,
-        seq: report.seq,
+        seq: report.seq ?? (sameReporter ? previous.seq : 0),
         receivedAtMs: Date.now(),
-        ...(report.agentSessionId === undefined ? {} : { agentSessionId: report.agentSessionId })
+        ...(report.agentSessionId === undefined ? {} : { agentSessionId: report.agentSessionId }),
+        ...(report.source === undefined ? {} : { source: report.source })
       })
     }
 
@@ -369,6 +376,30 @@ export class SessionRuntime {
       agent: report.agent,
       status: report.state ?? pane.agentStatus ?? 'unknown',
       ...(report.agentSessionId === undefined ? {} : { agentSessionId: report.agentSessionId })
+    })
+    return true
+  }
+
+  /** The hook report a pane holds now, if any: which integration has authority. */
+  hookReportFor(paneId: string): HookReport | null {
+    return this.hookReports.get(paneId) ?? null
+  }
+
+  /**
+   * End an integration's authority over a pane (herdr's `pane.release_agent` and
+   * `pane.clear_agent_authority`). Only the reporter that holds it can release it; a
+   * source of undefined clears whoever holds it. Detection takes over on the next
+   * poll, which runs now rather than on the timer.
+   */
+  releaseAgentReport(paneId: string, match: { source?: string; agent?: string; seq?: number }): boolean {
+    const held = this.hookReports.get(paneId)
+    if (held === undefined) return false
+    if (match.source !== undefined && held.source !== undefined && held.source !== match.source) return false
+    if (match.agent !== undefined && held.agent !== match.agent) return false
+    if (match.seq !== undefined && match.seq < held.seq) return false
+    this.hookReports.delete(paneId)
+    void this.detectOnce().catch(() => {
+      // The next poll retries.
     })
     return true
   }
