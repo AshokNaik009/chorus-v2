@@ -13,7 +13,10 @@ import { DEFAULT_CONFIG, type Config } from '@leap-chorus/core'
 import type { WireLayoutNode } from '@leap-chorus/protocol'
 import { attach } from './attach.js'
 import { TuiApp } from './app.js'
-import { HerdrCompatError, translateHerdrArgv } from './compat.js'
+import { HerdrCompatError, translateHerdrArgv, writeShim } from './compat.js'
+import { runHerdrCli } from './herdr-cli.js'
+import { PluginStore, resolveDataRoot } from '@leap-chorus/daemon'
+import { HERDR_COMPAT_VERSION } from '@leap-chorus/protocol'
 import { pluginCommand } from './plugin-cli.js'
 
 const USAGE = `leap-chorus — terminal multiplexer client
@@ -496,6 +499,11 @@ async function compatCommand(options: Options, request: { flavour: string; rest:
     process.stderr.write(`unknown compatibility flavour: ${request.flavour || '(none)'}\n`)
     return 2
   }
+  // herdr's own commands first: the herdr socket answers them in herdr's shapes, so
+  // there is nothing to translate. The table below is for what it does not cover yet.
+  if (request.rest[0] === '--version' || request.rest[0] === '-V') return printHerdrVersion()
+  const native = await runHerdrCli(request.rest, process.env, options.dataRoot)
+  if (native !== null) return native
   let translated
   try {
     translated = translateHerdrArgv(request.rest)
@@ -511,6 +519,24 @@ async function compatCommand(options: Options, request: { flavour: string; rest:
   return main([...prefix, ...translated.argv])
 }
 
+/** `herdr --version`: the herdr release this implements first, since tools parse the first x.y.z. */
+function printHerdrVersion(): number {
+  process.stdout.write(`herdr ${HERDR_COMPAT_VERSION} (leap-chorus)\n`)
+  return 0
+}
+
+function stripDataRoot(argv: readonly string[]): string[] {
+  const out: string[] = []
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--data-root') {
+      i++
+      continue
+    }
+    out.push(argv[i] as string)
+  }
+  return out
+}
+
 export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
   const options = parseArgs(argv)
   if (options.help) {
@@ -519,6 +545,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   }
 
   if (options.compat !== undefined) return compatCommand(options, options.compat)
+  // herdr's CLI verbs (`workspace list`, `pane split --current …`), answered by the
+  // herdr socket in herdr's JSON. Our older `pane` and `tab` verbs remain for what
+  // the herdr table does not have yet.
+  {
+    const rest = stripDataRoot(argv)
+    const native = await runHerdrCli(rest, process.env, options.dataRoot)
+    if (native !== null) return native
+  }
   if (options.killServer) return killServer(options)
   if (options.agent !== undefined) return agentCommand(options, options.agent)
   if (options.pane !== undefined) return paneCommand(options, options.pane)
@@ -531,6 +565,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
     })
   }
 
+  // Panes export `HERDR_BIN_PATH` pointing at this shim, so it has to exist before the
+  // first pane asks for it, and point at the client that is running now. Failing to
+  // write it costs herdr tools their callback, not the session.
+  try {
+    writeShim(new PluginStore(options.dataRoot ?? resolveDataRoot()).shimPath)
+  } catch {
+    // Read-only data root or similar: panes still run.
+  }
   const { client } = await attach(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot })
 
   // The config is read before the terminal is put in raw mode, because one of the

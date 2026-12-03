@@ -90,6 +90,10 @@ export interface RuntimeOptions {
    * test and for any future runtime that has no socket.
    */
   readonly socketPath?: string
+  /** herdr's socket (`herdr-api/server.ts`), exported as `HERDR_SOCKET_PATH`. */
+  readonly herdrSocketPath?: string
+  /** The `herdr-compat` shim, exported as `HERDR_BIN_PATH`. */
+  readonly herdrBinPath?: string
   /** Injected in tests. Absent means a real one over a real `ps`. */
   readonly detector?: AgentDetector
   /** 0 disables the poll entirely, which is what most tests want. */
@@ -218,8 +222,8 @@ export class SessionRuntime {
         env: this.options.claudeMods?.environment(
           this.state.workspaceOfPane(pane.id)?.claudeMods === true,
           pane.cwd,
-          { ...this.paneEnv(pane), ...pane.env }
-        ) ?? { ...this.paneEnv(pane), ...pane.env },
+          { ...this.paneEnv(pane), ...pane.env, ...this.herdrEnv(pane) }
+        ) ?? { ...this.paneEnv(pane), ...pane.env, ...this.herdrEnv(pane) },
         ...(this.options.scrollback === undefined ? {} : { scrollback: this.options.scrollback })
       })
       // Bound directly rather than through `dispatch`, because this runs *inside* an
@@ -248,6 +252,29 @@ export class SessionRuntime {
       LEAP_CHORUS: '1',
       LEAP_CHORUS_PANE_ID: pane.id,
       ...(this.options.socketPath === undefined ? {} : { LEAP_CHORUS_SOCKET_PATH: this.options.socketPath })
+    }
+  }
+
+  /**
+   * herdr's identity variables, so herdr's CLI, agent skill and tools written for herdr
+   * work from inside a pane (`src/app/ids.rs` `pane_launch_env`, socket-api doc).
+   *
+   * Applied after the pane's own `env`, the reverse of `paneEnv`: herdr documents its
+   * managed variables as authoritative over caller-provided env, and a pane that
+   * claimed another pane's `HERDR_PANE_ID` would misroute every report it sends.
+   * Ids are the public forms (`w1:p7`) that the herdr socket accepts.
+   */
+  private herdrEnv(pane: Pane): Record<string, string> {
+    if (this.options.herdrSocketPath === undefined) return {}
+    const tab = this.state.tabOfPane(pane.id) ?? undefined
+    const workspaceId = tab?.workspaceId
+    return {
+      HERDR_ENV: '1',
+      HERDR_SOCKET_PATH: this.options.herdrSocketPath,
+      ...(this.options.herdrBinPath === undefined ? {} : { HERDR_BIN_PATH: this.options.herdrBinPath }),
+      ...(workspaceId === undefined ? {} : { HERDR_WORKSPACE_ID: workspaceId }),
+      ...(workspaceId === undefined || tab === undefined ? {} : { HERDR_TAB_ID: `${workspaceId}:${tab.id}` }),
+      ...(workspaceId === undefined ? {} : { HERDR_PANE_ID: `${workspaceId}:${pane.id}` })
     }
   }
 

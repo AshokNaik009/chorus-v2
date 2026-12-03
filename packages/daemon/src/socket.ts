@@ -14,6 +14,7 @@ import {
   ErrorCodes,
   FramedConnection,
   PROTOCOL_VERSION,
+  HERDR_COMPAT_VERSION,
   decodeWritePayload,
   isRequestMessage,
   negotiate,
@@ -54,7 +55,8 @@ import { WorktreeService } from './worktree.js'
 import type { IntegrationOptions } from './integration/install.js'
 import { RequestError as ModelRequestError, type Params } from './rpc/params.js'
 import { acquireInstanceLock, type InstanceLock } from './lock.js'
-import { assertSocketPathFits, type DaemonPaths } from './paths.js'
+import { assertSocketPathFits, herdrSocketPath, type DaemonPaths } from './paths.js'
+import { HerdrApiServer } from './herdr-api/server.js'
 import { ensurePrivateDirectory } from './lock.js'
 import { SessionManager } from './sessions.js'
 
@@ -189,6 +191,8 @@ export class DaemonServer {
   private config: LoadedConfig
 
   private readonly clients = new Set<ClientState>()
+  /** herdr's wire, for herdr's CLI and tools; see `herdr-api/server.ts`. */
+  private herdrApi: HerdrApiServer | null = null
   private readonly fileActivity = new Map<string, readonly AgentFileActivity[]>()
   private unsubscribeSessions: (() => void) | null = null
   private closing = false
@@ -197,12 +201,14 @@ export class DaemonServer {
     readonly paths: DaemonPaths,
     private readonly server: Server,
     private readonly lock: InstanceLock,
-    private readonly options: DaemonServerOptions
+    readonly options: DaemonServerOptions
   ) {
     this.config = loadConfig(options.configPath === undefined ? {} : { path: options.configPath })
     this.runtime = SessionRuntime.create({
       sessions: this.sessions,
       socketPath: paths.socketPath,
+      herdrSocketPath: herdrSocketPath(paths),
+      herdrBinPath: new PluginStore(paths.dataRoot).shimPath,
       claudeMods: options.claudeMods ?? new ClaudeMods({ dataRoot: paths.dataRoot }),
       // Where `config.set_theme` writes. The loader's own path when it found a file,
       // else the place it would look first, so a first theme choice creates one.
@@ -293,7 +299,22 @@ export class DaemonServer {
       // The endpoint carries live terminals; it is for this user only.
       if (process.platform !== 'win32') chmodSync(paths.socketPath, 0o600)
 
-      return new DaemonServer(paths, server, lock, options)
+      const daemon = new DaemonServer(paths, server, lock, options)
+      try {
+        daemon.herdrApi = await HerdrApiServer.start(herdrSocketPath(paths), {
+          model: daemon.modelContext(),
+          version: HERDR_COMPAT_VERSION,
+          stop: () => daemon.options.onShutdownRequested?.(),
+          reloadConfig: () => {
+            const result = daemon.reloadConfig({})
+            return { ok: result.errors.length === 0, problems: [...result.problems, ...result.errors.map((message) => ({ message }))] }
+          }
+        })
+      } catch (error) {
+        await daemon.close('herdr socket failed')
+        throw error
+      }
+      return daemon
     } catch (error) {
       lock.release()
       throw error
@@ -673,7 +694,8 @@ export class DaemonServer {
     }
   }
 
-  private modelContext(): model.ModelContext {
+  /** @internal Shared with the herdr front door, which serves the same model. */
+  modelContext(): model.ModelContext {
     return { runtime: this.runtime, sessions: this.sessions }
   }
 
@@ -721,7 +743,8 @@ export class DaemonServer {
    * changes the daemon's defaults, tells every client, and leaves every pane exactly
    * where it was. `paneCount` is in the answer so a caller can assert that.
    */
-  private reloadConfig(params: Record<string, unknown>) {
+  /** @internal */
+  reloadConfig(params: Record<string, unknown>) {
     const path = typeof params['path'] === 'string' ? params['path'] : this.options.configPath
     this.config = loadConfig(path === undefined ? {} : { path })
     // The *requested* path, not the loaded one: `loadConfig` reports null for a file
@@ -757,6 +780,8 @@ export class DaemonServer {
     this.runtime.dispose()
     this.sessions.disposeAll()
 
+    await this.herdrApi?.close()
+    this.herdrApi = null
     await new Promise<void>((resolve) => this.server.close(() => resolve()))
     try {
       if (existsSync(this.paths.socketPath)) unlinkSync(this.paths.socketPath)

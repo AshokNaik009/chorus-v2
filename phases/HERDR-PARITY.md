@@ -13,11 +13,11 @@ remote (phase 6) and the mobile layout.
 
 | Surface | Done | In scope | % | Excluded |
 |---|---|---|---|---|
-| Socket API methods | 40 | 100 | 40% | 2 |
+| Socket API methods | 31 | 100 | 31% | 2 |
 | Subscription events | 0 | 26 | 0% | 0 |
-| CLI leaf commands | 16 | 96 | 17% | 6 |
+| CLI leaf commands | 27 | 96 | 28% | 6 |
 | Config keys | 4 | 205 | 2% | 6 |
-| **All** | **60** | **427** | **14%** | |
+| **All** | **62** | **427** | **15%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
@@ -26,12 +26,12 @@ overlays. Those land with phases 16–18.
 
 | Item | Status | Note |
 |---|---|---|
-| `agent.explain` | **done** |  |
+| `agent.explain` | — |  |
 | `agent.focus` | — |  |
 | `agent.get` | — |  |
 | `agent.list` | — |  |
 | `agent.prompt` | — |  |
-| `agent.read` | **done** |  |
+| `agent.read` | — |  |
 | `agent.rename` | — |  |
 | `agent.send_keys` | — |  |
 | `agent.start` | — |  |
@@ -44,59 +44,59 @@ overlays. Those land with phases 16–18.
 | `command.invoke` | — |  |
 | `events.subscribe` | — |  |
 | `events.wait` | — |  |
-| `integration.install` | **done** |  |
-| `integration.list` | **done** |  |
+| `integration.install` | — |  |
+| `integration.list` | — |  |
 | `integration.uninstall` | — |  |
 | `layout.apply` | — |  |
 | `layout.export` | — |  |
-| `layout.set_split_ratio` | **done** |  |
+| `layout.set_split_ratio` | — |  |
 | `notification.show` | — |  |
 | `pane.clear` | — |  |
 | `pane.clear_agent_authority` | — |  |
 | `pane.close` | **done** |  |
-| `pane.copy_motion` | **done** |  |
-| `pane.copy_search` | **done** |  |
-| `pane.current` | — |  |
+| `pane.copy_motion` | — |  |
+| `pane.copy_search` | — |  |
+| `pane.current` | **done** |  |
 | `pane.edges` | — |  |
-| `pane.edit_scrollback` | **done** |  |
+| `pane.edit_scrollback` | — |  |
 | `pane.focus` | **done** |  |
-| `pane.focus_direction` | **done** |  |
-| `pane.get` | — |  |
+| `pane.focus_direction` | — |  |
+| `pane.get` | **done** |  |
 | `pane.input.set` | **done** |  |
 | `pane.layout` | — |  |
-| `pane.link.activate` | **done** |  |
+| `pane.link.activate` | — |  |
 | `pane.link.resolve` | — |  |
-| `pane.list` | — |  |
+| `pane.list` | **done** |  |
 | `pane.move` | — |  |
 | `pane.neighbor` | — |  |
 | `pane.process_info` | — |  |
-| `pane.read` | — |  |
+| `pane.read` | **done** |  |
 | `pane.release_agent` | — |  |
 | `pane.rename` | **done** |  |
 | `pane.report_agent` | — |  |
 | `pane.report_agent_session` | — |  |
 | `pane.report_metadata` | — |  |
-| `pane.resize` | **done** |  |
+| `pane.resize` | — |  |
 | `pane.scroll` | **done** |  |
-| `pane.selection.read` | **done** |  |
-| `pane.send_input` | — |  |
-| `pane.send_keys` | — |  |
-| `pane.send_text` | — |  |
+| `pane.selection.read` | — |  |
+| `pane.send_input` | **done** |  |
+| `pane.send_keys` | **done** |  |
+| `pane.send_text` | **done** |  |
 | `pane.split` | **done** |  |
-| `pane.swap` | **done** |  |
+| `pane.swap` | — |  |
 | `pane.wait_for_output` | — |  |
 | `pane.zoom` | **done** |  |
-| `ping` | — |  |
-| `plugin.action.invoke` | **done** |  |
+| `ping` | **done** |  |
+| `plugin.action.invoke` | — |  |
 | `plugin.action.list` | — |  |
 | `plugin.disable` | — |  |
 | `plugin.enable` | — |  |
 | `plugin.link` | — |  |
-| `plugin.list` | **done** |  |
+| `plugin.list` | — |  |
 | `plugin.log.list` | — |  |
 | `plugin.pane.close` | — |  |
 | `plugin.pane.focus` | — |  |
-| `plugin.pane.open` | **done** |  |
+| `plugin.pane.open` | — |  |
 | `plugin.unlink` | — |  |
 | `popup.close` | — |  |
 | `product_announcement.dismiss` | — |  |
@@ -106,28 +106,28 @@ overlays. Those land with phases 16–18.
 | `server.reload_agent_manifests` | — |  |
 | `server.reload_config` | **done** |  |
 | `server.ssh_agent.register` | excluded | remote (phase 6, out of target) |
-| `server.stop` | — |  |
-| `session.snapshot` | **done** |  |
+| `server.stop` | **done** |  |
+| `session.snapshot` | — |  |
 | `tab.close` | **done** |  |
 | `tab.create` | **done** |  |
 | `tab.focus` | **done** |  |
-| `tab.get` | — |  |
-| `tab.list` | — |  |
+| `tab.get` | **done** |  |
+| `tab.list` | **done** |  |
 | `tab.move` | **done** |  |
 | `tab.rename` | **done** |  |
 | `workspace.close` | **done** |  |
 | `workspace.create` | **done** |  |
 | `workspace.focus` | **done** |  |
-| `workspace.get` | — |  |
-| `workspace.list` | — |  |
+| `workspace.get` | **done** |  |
+| `workspace.list` | **done** |  |
 | `workspace.move` | **done** |  |
-| `workspace.move_block` | **done** |  |
+| `workspace.move_block` | — |  |
 | `workspace.rename` | **done** |  |
 | `workspace.report_metadata` | — |  |
-| `worktree.create` | **done** |  |
-| `worktree.list` | **done** |  |
-| `worktree.open` | **done** |  |
-| `worktree.remove` | **done** |  |
+| `worktree.create` | — |  |
+| `worktree.list` | — |  |
+| `worktree.open` | — |  |
+| `worktree.remove` | — |  |
 
 ## Subscription events
 
@@ -184,7 +184,7 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Shell completions | `completions` | — |  |
 | Server | `server` | — |  |
 | Server | `server stop` | **done** |  |
-| Server | `server reload-config` | — |  |
+| Server | `server reload-config` | **done** |  |
 | Server | `server agent-manifests` | — |  |
 | Server | `server update-agent-manifests` | — |  |
 | Server | `server reload-agent-manifests` | — |  |
@@ -193,26 +193,26 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Sessions | `session attach` | — |  |
 | Sessions | `session stop` | — |  |
 | Sessions | `session delete` | — |  |
-| Workspaces | `workspace list` | — |  |
-| Workspaces | `workspace create` | — |  |
-| Workspaces | `workspace get` | — |  |
-| Workspaces | `workspace focus` | — |  |
-| Workspaces | `workspace rename` | — |  |
+| Workspaces | `workspace list` | **done** |  |
+| Workspaces | `workspace create` | **done** |  |
+| Workspaces | `workspace get` | **done** |  |
+| Workspaces | `workspace focus` | **done** |  |
+| Workspaces | `workspace rename` | **done** |  |
 | Workspaces | `workspace report-metadata` | — |  |
-| Workspaces | `workspace close` | — |  |
+| Workspaces | `workspace close` | **done** |  |
 | Worktrees | `worktree list` | — |  |
 | Worktrees | `worktree create` | — |  |
 | Worktrees | `worktree open` | — |  |
 | Worktrees | `worktree remove` | — |  |
 | Tabs | `tab list` | **done** |  |
-| Tabs | `tab create` | — |  |
-| Tabs | `tab get` | — |  |
+| Tabs | `tab create` | **done** |  |
+| Tabs | `tab get` | **done** |  |
 | Tabs | `tab focus` | **done** |  |
-| Tabs | `tab rename` | — |  |
+| Tabs | `tab rename` | **done** |  |
 | Tabs | `tab close` | **done** |  |
 | Panes | `pane list` | **done** |  |
-| Panes | `pane current` | — |  |
-| Panes | `pane get` | — |  |
+| Panes | `pane current` | **done** |  |
+| Panes | `pane get` | **done** |  |
 | Panes | `pane layout` | — |  |
 | Panes | `pane process-info` | — |  |
 | Panes | `pane neighbor` | — |  |
@@ -220,23 +220,23 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Panes | `pane focus` | **done** |  |
 | Panes | `pane resize` | — |  |
 | Panes | `pane zoom` | **done** |  |
-| Panes | `pane rename` | — |  |
-| Panes | `pane input` | — |  |
-| Panes | `pane split` | — |  |
+| Panes | `pane rename` | **done** |  |
+| Panes | `pane input` | **done** |  |
+| Panes | `pane split` | **done** |  |
 | Panes | `pane swap` | — |  |
 | Panes | `pane move` | — |  |
 | Panes | `pane close` | **done** |  |
-| Panes | `pane read` | — |  |
-| Panes | `pane send-text` | — |  |
-| Panes | `pane send-keys` | — |  |
-| Panes | `pane run` | — |  |
+| Panes | `pane read` | **done** |  |
+| Panes | `pane send-text` | **done** |  |
+| Panes | `pane send-keys` | **done** |  |
+| Panes | `pane run` | **done** |  |
 | Panes | `pane report-agent` | — |  |
 | Panes | `pane report-agent-session` | — |  |
 | Panes | `pane release-agent` | — |  |
 | Panes | `pane report-metadata` | — |  |
 | Agents | `agent list` | — |  |
 | Agents | `agent get` | — |  |
-| Agents | `agent read` | **done** |  |
+| Agents | `agent read` | — |  |
 | Agents | `agent send-keys` | — |  |
 | Agents | `agent prompt` | — |  |
 | Agents | `agent rename` | — |  |
@@ -244,7 +244,7 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Agents | `agent wait` | — |  |
 | Agents | `agent attach` | — |  |
 | Agents | `agent start` | — |  |
-| Agents | `agent explain` | **done** |  |
+| Agents | `agent explain` | — |  |
 | Direct terminal attach | `terminal attach` | — |  |
 | Direct terminal attach | `terminal session control` | — |  |
 | Direct terminal attach | `terminal session observe` | — |  |
@@ -254,19 +254,19 @@ herdr-ts has a per-session output subscription (`session.subscribe`) but no
 | Integrations | `integration install` | — |  |
 | Integrations | `integration uninstall` | — |  |
 | Integrations | `integration status` | — |  |
-| Plugins | `plugin install` | **done** |  |
+| Plugins | `plugin install` | — |  |
 | Plugins | `plugin update` | — |  |
-| Plugins | `plugin list` | **done** |  |
-| Plugins | `plugin uninstall` | **done** |  |
+| Plugins | `plugin list` | — |  |
+| Plugins | `plugin uninstall` | — |  |
 | Plugins | `plugin enable` | — |  |
 | Plugins | `plugin disable` | — |  |
 | Plugins | `plugin link` | — |  |
 | Plugins | `plugin unlink` | — |  |
-| Plugins | `plugin config-dir` | **done** |  |
+| Plugins | `plugin config-dir` | — |  |
 | Plugins | `plugin action list` | — |  |
-| Plugins | `plugin action invoke` | **done** |  |
+| Plugins | `plugin action invoke` | — |  |
 | Plugins | `plugin log list` | — |  |
-| Plugins | `plugin pane open` | **done** |  |
+| Plugins | `plugin pane open` | — |  |
 | Plugins | `plugin pane focus` | — |  |
 | Plugins | `plugin pane close` | — |  |
 

@@ -55,7 +55,10 @@ interface ListedPane {
 async function list(tui: TuiHarness): Promise<ListedPane[]> {
   const { stdout, code } = await cli(tui, 'pane', 'list')
   expect(code).toBe(0)
-  return JSON.parse(stdout) as ListedPane[]
+  // herdr's shape since PHASE-14 decision 2: `{result:{panes:[{pane_id: "w1:p7", …}]}}`.
+  // `pane open` prints our own id (`p7`), so the helper keeps the part after the colon.
+  const panes = (JSON.parse(stdout) as { result: { panes: { pane_id: string; focused: boolean; cwd: string | null }[] } }).result.panes
+  return panes.map((pane) => ({ paneId: pane.pane_id.split(':').pop() as string, focused: pane.focused, exited: false, cwd: pane.cwd ?? '' }))
 }
 
 describe('leap-chorus pane', () => {
@@ -65,7 +68,6 @@ describe('leap-chorus pane', () => {
     expect(panes).toHaveLength(1)
     expect(panes[0]?.paneId).toBeTruthy()
     expect(panes[0]?.focused).toBe(true)
-    expect(panes[0]?.exited).toBe(false)
   })
 
   it('opens a pane and prints the new id', async () => {

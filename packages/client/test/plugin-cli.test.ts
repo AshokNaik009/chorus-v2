@@ -292,9 +292,10 @@ describe('the $HERDR_BIN_PATH shim', () => {
     const tui = (harness = await TuiHarness.start({ cols: 100, rows: 30, command: '/bin/bash', args: ['--norc', '--noprofile'] }))
     await tui.waitForReady()
     const shim = await shimPath(tui.root)
-    const tabs = JSON.parse((await cli(tui.root, 'tab', 'list')).stdout) as { tabId: string }[]
+    // `tab list` answers in herdr's shape (PHASE-14 decision 2).
+    const tabs = (JSON.parse((await cli(tui.root, 'tab', 'list')).stdout) as { result: { tabs: { tab_id: string }[] } }).result.tabs
     expect(tabs.length).toBeGreaterThan(0)
-    expect((await viaShim(tui.root, shim, ['tab', 'focus', tabs[0]?.tabId as string])).code).toBe(0)
+    expect((await viaShim(tui.root, shim, ['tab', 'focus', tabs[0]?.tab_id as string])).code).toBe(0)
   })
 
   it('answers `plugin config-dir`, defaulting the id from $HERDR_PLUGIN_ID', async () => {
@@ -324,8 +325,9 @@ describe('the $HERDR_BIN_PATH shim', () => {
     expect((await viaShim(tui.root, shim, ['pane', 'zoom', paneId, '--off'])).code).toBe(0)
     expect((await viaShim(tui.root, shim, ['pane', 'close', paneId])).code).toBe(0)
 
-    const after = JSON.parse((await cli(tui.root, 'pane', 'list')).stdout) as { paneId: string }[]
-    expect(after.some((pane) => pane.paneId === paneId)).toBe(false)
+    // herdr's shape, public ids (`w1:p7`): compare the part that is ours.
+    const after = (JSON.parse((await cli(tui.root, 'pane', 'list')).stdout) as { result: { panes: { pane_id: string }[] } }).result.panes
+    expect(after.some((pane) => pane.pane_id.split(':').pop() === paneId.split(':').pop())).toBe(false)
   })
 
   it('tells a plugin plainly when it asks for something this host has no answer to', async () => {

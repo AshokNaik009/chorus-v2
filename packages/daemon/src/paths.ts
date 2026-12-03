@@ -56,6 +56,14 @@ export function resolveDaemonPaths(
   }
 }
 
+/**
+ * The herdr-compatible socket (`herdr-api/server.ts`), exported to panes as
+ * `HERDR_SOCKET_PATH`. Not versioned with our protocol: herdr's wire is herdr's.
+ */
+export function herdrSocketPath(paths: Pick<DaemonPaths, 'daemonDir'>): string {
+  return join(paths.daemonDir, 'herdr.sock')
+}
+
 // ---------------------------------------------------------------------------
 // The pre-v1 data root
 // ---------------------------------------------------------------------------

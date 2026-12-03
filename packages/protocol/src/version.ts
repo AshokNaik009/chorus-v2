@@ -77,3 +77,12 @@ export function negotiate(clientVersion: unknown): Negotiation {
   }
   return { ok: false, reason: 'too-old' }
 }
+
+/**
+ * The herdr release whose socket API and CLI the herdr-compatible front door
+ * implements (`herdr-api/`), and that release's protocol number. Reported by `ping`
+ * and `--version`, because tools written for herdr gate features on them (the filetree
+ * mod enables row clicks from herdr 0.9.1). Bump with the herdr pin in PLAN.md.
+ */
+export const HERDR_COMPAT_VERSION = '0.9.5'
+export const HERDR_COMPAT_PROTOCOL = 22
