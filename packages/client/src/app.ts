@@ -131,8 +131,10 @@ import type {
   GitSuggestResult,
   SearchContentResult,
   SearchFilesResult,
+  PaneEditScrollbackResult,
   WorktreeRemoveResult
 } from '@leap-chorus/protocol'
+import { shellQuote } from './compat.js'
 import { DIFF_HINT, DiffView, diffArea, type DiffOutcome, type DiffSubject } from './diffview.js'
 import { SettingsDialog, describeChord, settingsArea, type SettingsOutcome } from './settings.js'
 import { buildKeymap, isPrefix, type Keymap } from './keymap.js'
@@ -3361,6 +3363,46 @@ export class TuiApp {
         const step = command === 'workspace.next' ? 1 : -1
         const next = order[(((index < 0 ? 0 : index) + step + order.length) % order.length)]
         if (next !== undefined) await this.call('workspace.focus', { workspaceId: next })
+        return
+      }
+      case 'workspace.move-previous':
+      case 'workspace.move-next': {
+        // `insertIndex` is the workspace's index after the move; the daemon clamps it.
+        const index = this.state.workspaceOrder.indexOf(this.state.activeWorkspaceId ?? '')
+        if (index < 0 || workspace === null) return
+        const insertIndex = index + (command === 'workspace.move-next' ? 1 : -1)
+        if (insertIndex < 0 || insertIndex >= this.state.workspaceOrder.length) return
+        await this.call('workspace.move', { workspaceId: workspace.workspaceId, insertIndex })
+        return
+      }
+      case 'tab.move-previous':
+      case 'tab.move-next': {
+        if (!workspace || !tab) return
+        const tabs = tabsOf(this.state, workspace.workspaceId)
+        const index = tabs.findIndex((entry) => entry.tabId === tab.tabId)
+        const insertIndex = index + (command === 'tab.move-next' ? 1 : -1)
+        if (index < 0 || insertIndex < 0 || insertIndex >= tabs.length) return
+        await this.call('tab.move', { tabId: tab.tabId, insertIndex })
+        return
+      }
+      case 'pane.edit-scrollback': {
+        // herdr writes the scrollback to a temp file and opens `${EDITOR:-vi}` on it in
+        // an overlay pane, removing the file when the editor exits. There is no overlay
+        // pane here until phase 17, so the editor gets a focused, zoomed split instead;
+        // the shell line is herdr's (`src/platform/macos.rs` `scrollback_editor_argv`).
+        const paneId = this.state.focusedPaneId
+        if (paneId === null) return
+        const written = (await this.call('pane.edit_scrollback', { paneId })) as PaneEditScrollbackResult | null
+        if (written === null) return
+        const script = `scrollback_file=${shellQuote(written.path)}; eval "\${EDITOR:-vi} \\"\\$scrollback_file\\""; status=$?; rm -f "$scrollback_file"; exit $status`
+        const split = await this.call('pane.split', {
+          targetPaneId: paneId,
+          direction: 'right',
+          focus: true,
+          command: '/bin/sh',
+          args: ['-c', script]
+        })
+        if (split !== null) await this.call('pane.zoom', { mode: 'on' })
         return
       }
       case 'client.detach':

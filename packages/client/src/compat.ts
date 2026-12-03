@@ -251,7 +251,8 @@ exec ${target.join(' ')} --compat herdr "$@"
 `
 }
 
-function shellQuote(value: string): string {
+/** POSIX single-quoting: safe for any byte string in an `sh -c` line. */
+export function shellQuote(value: string): string {
   return `'${value.replace(/'/gu, `'\\''`)}'`
 }
 
