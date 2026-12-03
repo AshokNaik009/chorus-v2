@@ -71,6 +71,15 @@ export interface PluginRecord {
   readonly pin: PluginPin
   readonly installedHash: string
   readonly installedAt: number
+  /** Absent means enabled: records written before `plugin disable` existed. */
+  readonly enabled?: boolean
+  /**
+   * herdr's `plugin link`: the plugin lives at this directory, not in `store/<id>/`.
+   * `remove` never deletes it, as herdr's unlink leaves files in place.
+   */
+  readonly linkedRoot?: string
+  /** herdr's `min_herdr_version`, recorded by `plugin.link`, which requires it. */
+  readonly minHerdrVersion?: string
 }
 
 export interface PluginVerifyReport {
@@ -100,6 +109,33 @@ export class PluginStore {
 
   rootFor(id: string): string {
     return join(this.storeDir, id)
+  }
+
+  /** Where a record's files are: its linked directory, or its store checkout. */
+  private rootOf(record: PluginRecord): string {
+    return record.linkedRoot ?? this.rootFor(record.id)
+  }
+
+  /** herdr's `plugin enable` / `plugin disable`. False when no such plugin. */
+  setEnabled(id: string, enabled: boolean): boolean {
+    const records = this.records()
+    const index = records.findIndex((entry) => entry.id === id)
+    if (index === -1) return false
+    records[index] = { ...(records[index] as PluginRecord), enabled }
+    this.write(records)
+    return true
+  }
+
+  /**
+   * herdr's `plugin.unlink`: drop the record and leave every file where it is, so a
+   * running plugin can finish. `remove` is our `plugin remove`, which deletes the checkout.
+   */
+  forget(id: string): boolean {
+    const before = this.records()
+    const kept = before.filter((entry) => entry.id !== id)
+    if (kept.length === before.length) return false
+    this.write(kept)
+    return true
   }
 
   configDirFor(id: string): string {
@@ -175,7 +211,8 @@ export class PluginStore {
     const kept = before.filter((entry) => entry.id !== id)
     const found = kept.length !== before.length
     if (found) this.write(kept)
-    rmSync(this.rootFor(id), { recursive: true, force: true })
+    // A linked plugin's directory is the author's checkout: never ours to delete.
+    if (before.find((entry) => entry.id === id)?.linkedRoot === undefined) rmSync(this.rootFor(id), { recursive: true, force: true })
     if (options.purge === true) {
       rmSync(this.configDirFor(id), { recursive: true, force: true })
       rmSync(this.stateDirFor(id), { recursive: true, force: true })
@@ -187,7 +224,7 @@ export class PluginStore {
   verify(id: string): PluginVerifyReport | null {
     const record = this.records().find((entry) => entry.id === id)
     if (record === undefined) return null
-    const root = this.rootFor(id)
+    const root = this.rootOf(record)
     if (!existsSync(root)) return { id, expected: record.installedHash, actual: null, status: 'missing' }
     const actual = hashDirectory(root)
     return { id, expected: record.installedHash, actual, status: actual === record.installedHash ? 'ok' : 'changed' }
@@ -201,7 +238,7 @@ export class PluginStore {
   }
 
   private decorate(record: PluginRecord): InstalledPluginInfo {
-    const root = this.rootFor(record.id)
+    const root = this.rootOf(record)
     return {
       id: record.id,
       name: record.name,
@@ -217,7 +254,10 @@ export class PluginStore {
       pin: record.pin,
       installedHash: record.installedHash,
       installedAt: record.installedAt,
-      missing: !existsSync(root)
+      missing: !existsSync(root),
+      enabled: record.enabled !== false,
+      linked: record.linkedRoot !== undefined,
+      minHerdrVersion: record.minHerdrVersion ?? null
     }
   }
 }

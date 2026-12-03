@@ -27,7 +27,7 @@
  * byte-identical, which is what the test asserts.
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IntegrationInstallOutcome, IntegrationRecord } from '@leap-chorus/protocol'
@@ -59,7 +59,7 @@ export function hookPathFor(options: IntegrationOptions, agent: string): string 
   return join(options.hookDir, agent, asset?.fileName ?? 'leap-chorus-agent-state.sh')
 }
 
-function settingsPathFor(options: IntegrationOptions, agent: string): string | null {
+export function settingsPathFor(options: IntegrationOptions, agent: string): string | null {
   const asset = assetFor(agent)
   if (asset === null || asset.settingsPath === null) return null
   return join(options.home ?? homedir(), asset.settingsPath)
@@ -135,6 +135,65 @@ function installOne(options: IntegrationOptions, agent: string, force: boolean):
   }
 
   return { agent, installed: true, result, hookPath, warning }
+}
+
+export interface IntegrationUninstallOutcome {
+  readonly hookPath: string
+  readonly removedHook: boolean
+  /** The agent's settings file, when it has one, and whether entries of ours were removed. */
+  readonly settingsPath: string | null
+  readonly updatedSettings: boolean
+}
+
+/**
+ * Remove an agent's hook and every settings entry pointing at it (herdr's
+ * `uninstall_target`). Entries that are not ours are left exactly as they were.
+ */
+export function uninstallIntegration(options: IntegrationOptions, agent: string): IntegrationUninstallOutcome {
+  const hookPath = hookPathFor(options, agent)
+  const removedHook = existsSync(hookPath)
+  if (removedHook) rmSync(hookPath, { force: true })
+  const settingsPath = settingsPathFor(options, agent)
+  let updatedSettings = false
+  if (settingsPath !== null && existsSync(settingsPath)) {
+    updatedSettings = agent === 'claude' ? removeClaudeSettings(settingsPath, hookPath) : removeOpencodeSettings(settingsPath, hookPath)
+  }
+  return { hookPath, removedHook, settingsPath, updatedSettings }
+}
+
+function removeClaudeSettings(path: string, hookPath: string): boolean {
+  const settings = readSettings(path)
+  const hooks = asObject(settings['hooks'])
+  let changed = false
+  for (const [event, value] of Object.entries(hooks)) {
+    const entries = asArray(value)
+    const kept = entries.flatMap((entry) => {
+      if (!ownsHookEntry(entry, hookPath)) return [entry]
+      const remaining = asArray(asObject(entry)['hooks']).filter((hook) => !ownsHookEntry({ hooks: [hook] }, hookPath))
+      return remaining.length === 0 ? [] : [{ ...asObject(entry), hooks: remaining }]
+    })
+    if (kept.length === entries.length && kept.every((entry, index) => entry === entries[index])) continue
+    changed = true
+    if (kept.length === 0) delete hooks[event]
+    else hooks[event] = kept
+  }
+  if (!changed) return false
+  if (Object.keys(hooks).length === 0) delete settings['hooks']
+  else settings['hooks'] = hooks
+  writeSettings(path, settings)
+  return true
+}
+
+function removeOpencodeSettings(path: string, hookPath: string): boolean {
+  const settings = readSettings(path)
+  const existing = asArray(settings['plugin'])
+  const ownName = hookPath.slice(hookPath.lastIndexOf('/') + 1)
+  const kept = existing.filter((entry) => typeof entry !== 'string' || (!entry.includes(hookPath) && !entry.includes(ownName)))
+  if (kept.length === existing.length) return false
+  if (kept.length === 0) delete settings['plugin']
+  else settings['plugin'] = kept
+  writeSettings(path, settings)
+  return true
 }
 
 // ---------------------------------------------------------------------------

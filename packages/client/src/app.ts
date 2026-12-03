@@ -798,6 +798,22 @@ export class TuiApp {
       case 'config.changed':
         void this.loadConfig()
         return
+      case 'client.notification': {
+        // herdr's `notification.show` toast. There is no toast surface yet (phase 17),
+        // so it takes the status line, where a pane action's message already goes.
+        this.setStatus(event.body === null ? event.title : `${event.title}: ${event.body}`)
+        if (event.sound !== 'none') {
+          const kind: SoundKind = event.sound === 'request' ? 'blocked' : 'done'
+          const custom = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
+          if (!playSound(kind, custom)) this.options.write('\u0007')
+        }
+        this.requestRender()
+        return
+      }
+      case 'client.window_title':
+        // OSC 2 to the outer terminal; an empty title hands it back to the terminal.
+        this.options.write(`\u001b]2;${event.title ?? ''}\u0007`)
+        return
       case 'daemon.shutdown':
         this.options.onExit?.('daemon shut down')
         return

@@ -33,7 +33,14 @@ export class HerdrApiServer {
     private readonly server: Server,
     host: HerdrHost
   ) {
-    this.context = { ...host, agents: this.agents, notify: (change) => this.notify(change) }
+    this.context = {
+      ...host,
+      socketPath,
+      agents: this.agents,
+      notify: (change) => this.notify(change),
+      emit: (event) => this.hub.push(event),
+      events: this.hub
+    }
     this.streams = new Streams(this.context, this.hub)
     // The baseline the first change is compared with.
     this.agents.observe(host.model.runtime.snapshot())
@@ -138,7 +145,7 @@ export class HerdrApiServer {
       return
     }
     try {
-      const result = await handler(this.context, params as Record<string, unknown>)
+      const result = await handler(this.context, params as Record<string, unknown>, id)
       this.reply(socket, { id, result })
     } catch (error) {
       this.reply(socket, { id, error: herdrError(error) })

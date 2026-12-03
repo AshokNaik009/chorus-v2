@@ -13,11 +13,11 @@ remote (phase 6) and the mobile layout.
 
 | Surface | Done | In scope | % | Excluded |
 |---|---|---|---|---|
-| Socket API methods | 70 | 100 | 70% | 2 |
-| Subscription events | 21 | 26 | 81% | 0 |
-| CLI leaf commands | 50 | 96 | 52% | 6 |
+| Socket API methods | 100 | 100 | 100% | 2 |
+| Subscription events | 25 | 26 | 96% | 0 |
+| CLI leaf commands | 68 | 96 | 71% | 6 |
 | Config keys | 4 | 205 | 2% | 6 |
-| **All** | **145** | **427** | **34%** | |
+| **All** | **197** | **427** | **46%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
@@ -38,19 +38,19 @@ overlays. Those land with phases 16–18.
 | `agent.view.clear` | **done** |  |
 | `agent.view.set` | **done** |  |
 | `agent.wait` | **done** |  |
-| `client.window_title.clear` | — |  |
-| `client.window_title.set` | — |  |
-| `client_shell.surface.set` | — |  |
-| `command.invoke` | — |  |
+| `client.window_title.clear` | **done** |  |
+| `client.window_title.set` | **done** |  |
+| `client_shell.surface.set` | **done** |  |
+| `command.invoke` | **done** |  |
 | `events.subscribe` | **done** |  |
 | `events.wait` | **done** |  |
-| `integration.install` | — |  |
-| `integration.list` | — |  |
-| `integration.uninstall` | — |  |
+| `integration.install` | **done** |  |
+| `integration.list` | **done** |  |
+| `integration.uninstall` | **done** |  |
 | `layout.apply` | **done** |  |
 | `layout.export` | **done** |  |
 | `layout.set_split_ratio` | **done** |  |
-| `notification.show` | — |  |
+| `notification.show` | **done** |  |
 | `pane.clear` | **done** |  |
 | `pane.clear_agent_authority` | **done** |  |
 | `pane.close` | **done** |  |
@@ -87,27 +87,27 @@ overlays. Those land with phases 16–18.
 | `pane.wait_for_output` | **done** |  |
 | `pane.zoom` | **done** |  |
 | `ping` | **done** |  |
-| `plugin.action.invoke` | — |  |
-| `plugin.action.list` | — |  |
-| `plugin.disable` | — |  |
-| `plugin.enable` | — |  |
-| `plugin.link` | — |  |
-| `plugin.list` | — |  |
-| `plugin.log.list` | — |  |
-| `plugin.pane.close` | — |  |
-| `plugin.pane.focus` | — |  |
-| `plugin.pane.open` | — |  |
-| `plugin.unlink` | — |  |
-| `popup.close` | — |  |
-| `product_announcement.dismiss` | — |  |
-| `release_notes.dismiss` | — |  |
-| `server.agent_manifests` | — |  |
+| `plugin.action.invoke` | **done** |  |
+| `plugin.action.list` | **done** |  |
+| `plugin.disable` | **done** |  |
+| `plugin.enable` | **done** |  |
+| `plugin.link` | **done** |  |
+| `plugin.list` | **done** |  |
+| `plugin.log.list` | **done** |  |
+| `plugin.pane.close` | **done** |  |
+| `plugin.pane.focus` | **done** |  |
+| `plugin.pane.open` | **done** |  |
+| `plugin.unlink` | **done** |  |
+| `popup.close` | **done** |  |
+| `product_announcement.dismiss` | **done** |  |
+| `release_notes.dismiss` | **done** |  |
+| `server.agent_manifests` | **done** |  |
 | `server.live_handoff` | excluded | live handoff (fd passing) |
-| `server.reload_agent_manifests` | — |  |
+| `server.reload_agent_manifests` | **done** |  |
 | `server.reload_config` | **done** |  |
 | `server.ssh_agent.register` | excluded | remote (phase 6, out of target) |
 | `server.stop` | **done** |  |
-| `session.snapshot` | — |  |
+| `session.snapshot` | **done** |  |
 | `tab.close` | **done** |  |
 | `tab.create` | **done** |  |
 | `tab.focus` | **done** |  |
@@ -121,13 +121,13 @@ overlays. Those land with phases 16–18.
 | `workspace.get` | **done** |  |
 | `workspace.list` | **done** |  |
 | `workspace.move` | **done** |  |
-| `workspace.move_block` | — |  |
+| `workspace.move_block` | **done** |  |
 | `workspace.rename` | **done** |  |
 | `workspace.report_metadata` | **done** |  |
-| `worktree.create` | — |  |
-| `worktree.list` | — |  |
-| `worktree.open` | — |  |
-| `worktree.remove` | — |  |
+| `worktree.create` | **done** |  |
+| `worktree.list` | **done** |  |
+| `worktree.open` | **done** |  |
+| `worktree.remove` | **done** |  |
 
 ## Subscription events
 
@@ -157,11 +157,11 @@ Lifecycle events are derived by diffing successive session snapshots
 | `workspace_metadata_updated` | **done** |  |
 | `workspace_moved` | **done** |  |
 | `workspace_renamed` | **done** |  |
-| `workspace_reordered` | — |  |
+| `workspace_reordered` | **done** |  |
 | `workspace_updated` | **done** |  |
-| `worktree_created` | — |  |
-| `worktree_opened` | — |  |
-| `worktree_removed` | — |  |
+| `worktree_created` | **done** |  |
+| `worktree_opened` | **done** |  |
+| `worktree_removed` | **done** |  |
 
 ## CLI leaf commands
 
@@ -185,10 +185,10 @@ Lifecycle events are derived by diffing successive session snapshots
 | Server | `server` | — |  |
 | Server | `server stop` | **done** |  |
 | Server | `server reload-config` | **done** |  |
-| Server | `server agent-manifests` | — |  |
+| Server | `server agent-manifests` | **done** |  |
 | Server | `server update-agent-manifests` | — |  |
-| Server | `server reload-agent-manifests` | — |  |
-| Notifications | `notification show` | — |  |
+| Server | `server reload-agent-manifests` | **done** |  |
+| Notifications | `notification show` | **done** |  |
 | Sessions | `session list` | — |  |
 | Sessions | `session attach` | — |  |
 | Sessions | `session stop` | — |  |
@@ -200,10 +200,10 @@ Lifecycle events are derived by diffing successive session snapshots
 | Workspaces | `workspace rename` | **done** |  |
 | Workspaces | `workspace report-metadata` | **done** |  |
 | Workspaces | `workspace close` | **done** |  |
-| Worktrees | `worktree list` | — |  |
-| Worktrees | `worktree create` | — |  |
-| Worktrees | `worktree open` | — |  |
-| Worktrees | `worktree remove` | — |  |
+| Worktrees | `worktree list` | **done** |  |
+| Worktrees | `worktree create` | **done** |  |
+| Worktrees | `worktree open` | **done** |  |
+| Worktrees | `worktree remove` | **done** |  |
 | Tabs | `tab list` | **done** |  |
 | Tabs | `tab create` | **done** |  |
 | Tabs | `tab get` | **done** |  |
@@ -251,24 +251,24 @@ Lifecycle events are derived by diffing successive session snapshots
 | Direct terminal attach | `terminal title set` | — |  |
 | Direct terminal attach | `terminal title clear` | — |  |
 | Output waits | `pane wait-output` | **done** |  |
-| Integrations | `integration install` | — |  |
-| Integrations | `integration uninstall` | — |  |
-| Integrations | `integration status` | — |  |
+| Integrations | `integration install` | **done** |  |
+| Integrations | `integration uninstall` | **done** |  |
+| Integrations | `integration status` | **done** |  |
 | Plugins | `plugin install` | — |  |
 | Plugins | `plugin update` | — |  |
 | Plugins | `plugin list` | — |  |
 | Plugins | `plugin uninstall` | — |  |
-| Plugins | `plugin enable` | — |  |
-| Plugins | `plugin disable` | — |  |
-| Plugins | `plugin link` | — |  |
-| Plugins | `plugin unlink` | — |  |
+| Plugins | `plugin enable` | **done** |  |
+| Plugins | `plugin disable` | **done** |  |
+| Plugins | `plugin link` | **done** |  |
+| Plugins | `plugin unlink` | **done** |  |
 | Plugins | `plugin config-dir` | — |  |
-| Plugins | `plugin action list` | — |  |
+| Plugins | `plugin action list` | **done** |  |
 | Plugins | `plugin action invoke` | — |  |
-| Plugins | `plugin log list` | — |  |
+| Plugins | `plugin log list` | **done** |  |
 | Plugins | `plugin pane open` | — |  |
-| Plugins | `plugin pane focus` | — |  |
-| Plugins | `plugin pane close` | — |  |
+| Plugins | `plugin pane focus` | **done** |  |
+| Plugins | `plugin pane close` | **done** |  |
 
 ## Config keys
 
@@ -493,5 +493,5 @@ herdr-ts keys are kebab-case in its own tables; they are compared after `-` → 
 Kept, not counted. Config keys with no herdr name become aliases or herdr-ts extensions
 in phase 16.
 
-- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
+- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
 - Config keys: `general.cwd`, `general.mouse`, `general.mouse_hover`, `general.scroll_step`, `general.scrollback`, `general.shell`, `keys.bindings`, `keys.direct_bindings`, `sidebar.ai_commit`, `sidebar.dock`, `sidebar.follow_pane`, `sidebar.git_footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open_with`, `sidebar.preview`, `sidebar.remember_view`, `sound.agent_blocked`, `sound.agent_done`, `sound.blocked_path`, `sound.done_path`, `theme.agent_blocked`, `theme.agent_done`, `theme.agent_idle`, `theme.agent_working`, `theme.focus_border`, `theme.idle_border`, `theme.pane_title`, `theme.sidebar_active_bg`, `theme.sidebar_active_fg`, `theme.sidebar_bg`, `theme.sidebar_fg`, `theme.status_bg`, `theme.status_fg`, `theme.tab_active_bg`, `theme.tab_active_fg`, `theme.tab_idle_bg`, `theme.tab_idle_fg`, `ui.pane_buttons`, `ui.sidebar`, `ui.status_bar`, `ui.tab_bar`

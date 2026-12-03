@@ -23,7 +23,14 @@ import { areaOf, coreNode, layoutDescription, layoutSnapshot } from './layout.js
 import { processInfo } from './process-info.js'
 import { Snapshot } from './shapes.js'
 import type { AgentBook } from './agents.js'
+import type { EventMessage } from '@leap-chorus/protocol'
+import type { PluginContext } from '../rpc/plugins.js'
+import type { IntegrationOptions } from '../integration/install.js'
+import type { EventEnvelope, EventHub } from './events.js'
 import * as agentApi from './agent-api.js'
+import * as pluginApi from './plugin-api.js'
+import * as sessionApi from './session-api.js'
+import * as worktreeApi from './worktree-api.js'
 
 /** What the daemon gives herdr's front door. */
 export interface HerdrHost {
@@ -34,6 +41,14 @@ export interface HerdrHost {
   reloadConfig(): { ok: boolean; problems: readonly { message: string }[] }
   /** An installed plugin, for plugin-owned agent views. */
   plugin(id: string): { readonly enabled: boolean } | null
+  /** The plugin store, the one command runner and the plugin pane records. */
+  plugins(): PluginContext
+  /** Where hooks go and whose `$HOME` the agents' settings are under. */
+  integrations(): IntegrationOptions
+  /** herdr's `worktrees.directory`, expanded. */
+  worktreeDirectory(): string
+  /** Send to the attached TUIs (herdr's client shells); how many received it. */
+  toShellClients(event: EventMessage): number
 }
 
 export interface HerdrContext extends HerdrHost {
@@ -41,11 +56,18 @@ export interface HerdrContext extends HerdrHost {
   readonly agents: AgentBook
   /** Something the snapshot diff cannot see changed: send herdr's events for it. */
   notify(change: { panes?: readonly string[]; workspaces?: readonly string[] }): void
+  /** Send one of herdr's events as is (a handler-owned event: `worktree_created`, …). */
+  emit(event: EventEnvelope): void
+  /** The hub, for a handler that names the change its own action makes. */
+  readonly events: EventHub
+  /** This socket's path: plugin commands get it as `HERDR_SOCKET_PATH`. */
+  readonly socketPath: string
 }
 
 type Params = Record<string, unknown>
 type Result = { type: string } & Record<string, unknown>
-type Handler = (context: HerdrContext, params: Params) => Result | Promise<Result>
+/** `requestId` is the request's `id`, herdr's plugin `correlation_id`. */
+type Handler = (context: HerdrContext, params: Params, requestId: string) => Result | Promise<Result>
 
 
 // ---- param readers (herdr's names, herdr's error code) ----------------------------
@@ -164,6 +186,43 @@ export const METHODS: Readonly<Record<string, Handler>> = {
       diagnostics: result.problems.map((problem) => problem.message)
     }
   },
+  'server.agent_manifests': (context) => sessionApi.agentManifests(context),
+  'server.reload_agent_manifests': (context) => sessionApi.reloadAgentManifests(context),
+
+  // ---- session, client shell (herdr's `session.rs` and the headless server's handlers)
+  'session.snapshot': (context) => sessionApi.sessionSnapshot(context),
+  'notification.show': (context, params) => sessionApi.notificationShow(context, params),
+  'client.window_title.set': (context, params) => sessionApi.windowTitle(context, params, true),
+  'client.window_title.clear': (context, params) => sessionApi.windowTitle(context, params, false),
+  'client_shell.surface.set': () => sessionApi.clientShellSurfaceSet(),
+  'command.invoke': (context, params) => sessionApi.commandInvoke(context, params),
+  'popup.close': () => sessionApi.popupClose(),
+  'product_announcement.dismiss': (context, params) => sessionApi.productAnnouncementDismiss(context, params),
+  'release_notes.dismiss': (context, params) => sessionApi.releaseNotesDismiss(context, params),
+
+  // ---- integrations (herdr's `integrations.rs`)
+  'integration.list': (context) => sessionApi.integrationList(context),
+  'integration.install': (context, params) => sessionApi.integrationInstall(context, params),
+  'integration.uninstall': (context, params) => sessionApi.integrationUninstall(context, params),
+
+  // ---- worktrees (herdr's `worktrees.rs`)
+  'worktree.list': (context, params) => worktreeApi.worktreeList(context, params),
+  'worktree.create': (context, params) => worktreeApi.worktreeCreate(context, params, context.worktreeDirectory()),
+  'worktree.open': (context, params) => worktreeApi.worktreeOpen(context, params),
+  'worktree.remove': (context, params) => worktreeApi.worktreeRemove(context, params),
+
+  // ---- plugins (herdr's `plugins/`)
+  'plugin.link': (context, params) => pluginApi.pluginLink(context, params),
+  'plugin.list': (context, params) => pluginApi.pluginList(context, params),
+  'plugin.unlink': (context, params) => pluginApi.pluginUnlink(context, params),
+  'plugin.enable': (context, params) => pluginApi.pluginSetEnabled(context, params, true),
+  'plugin.disable': (context, params) => pluginApi.pluginSetEnabled(context, params, false),
+  'plugin.action.list': (context, params) => pluginApi.pluginActionList(context, params),
+  'plugin.action.invoke': (context, params, requestId) => pluginApi.pluginActionInvoke(context, params, requestId),
+  'plugin.log.list': (context, params) => pluginApi.pluginLogList(context, params),
+  'plugin.pane.open': (context, params) => pluginApi.pluginPaneOpen(context, params),
+  'plugin.pane.focus': (context, params) => pluginApi.pluginPaneFocus(context, params),
+  'plugin.pane.close': (context, params) => pluginApi.pluginPaneClose(context, params),
 
   // ---- workspaces
   'workspace.list': (context) => {
@@ -202,8 +261,9 @@ export const METHODS: Readonly<Record<string, Handler>> = {
   },
   'workspace.move': (context, params) => {
     model.workspaceMove(context.model, { workspaceId: workspaceOf(context, params), insertIndex: int(params, 'insert_index') })
-    return METHODS['workspace.list']!(context, {}) as Result
+    return METHODS['workspace.list']!(context, {}, '') as Result
   },
+  'workspace.move_block': (context, params) => sessionApi.workspaceMoveBlock(context, params),
   'workspace.close': (context, params) => {
     model.workspaceClose(context.model, { workspaceId: workspaceOf(context, params) })
     return { type: 'ok' }
@@ -245,7 +305,7 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     const tabId = tabOf(context, params)
     model.tabMove(context.model, { tabId, insertIndex: int(params, 'insert_index') })
     const workspaceId = snap(context).tab(tabId)?.workspaceId as string
-    return METHODS['tab.list']!(context, { workspace_id: publicWorkspaceId(workspaceId) }) as Result
+    return METHODS['tab.list']!(context, { workspace_id: publicWorkspaceId(workspaceId) }, '') as Result
   },
   'tab.close': (context, params) => {
     model.tabClose(context.model, { tabId: tabOf(context, params) })

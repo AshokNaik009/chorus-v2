@@ -620,6 +620,13 @@ export type EventMessage =
   | { readonly type: 'event'; readonly event: 'state.changed'; readonly revision: number }
   /** The config was reloaded, by `server.reload_config` or by another client. */
   | { readonly type: 'event'; readonly event: 'config.changed'; readonly path: string | null }
+  /**
+   * herdr's `notification.show`, delivered to the attached clients (herdr's client
+   * shells): the client shows it and plays `sound` when it is not `none`.
+   */
+  | { readonly type: 'event'; readonly event: 'client.notification'; readonly title: string; readonly body: string | null; readonly sound: 'none' | 'done' | 'request' }
+  /** herdr's `client.window_title.set` / `.clear`: the outer terminal's title, or null to restore it. */
+  | { readonly type: 'event'; readonly event: 'client.window_title'; readonly title: string | null }
 
 export type ClientMessage = RequestMessage
 export type ServerMessage = ResponseMessage | EventMessage

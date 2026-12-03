@@ -1302,6 +1302,12 @@ export interface InstalledPluginInfo {
   readonly installedAt: number
   /** The recorded root is gone from disk. The entry is still listed, and says so. */
   readonly missing: boolean
+  /** herdr's `enabled` (`plugin enable` / `plugin disable`); a disabled plugin runs nothing. */
+  readonly enabled: boolean
+  /** `plugin link`ed from a local directory, which stays where it is (herdr's `local` source). */
+  readonly linked: boolean
+  /** herdr's `min_herdr_version`, when the record has one (`plugin.link` records it). */
+  readonly minHerdrVersion: string | null
 }
 
 export interface PluginListParams {

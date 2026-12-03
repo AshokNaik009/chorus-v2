@@ -14,7 +14,7 @@ import type {
   WorkspaceRecord
 } from '@leap-chorus/protocol'
 import { publicPaneId, publicTabId, publicWorkspaceId } from './ids.js'
-import type { AgentBook, AgentSessionInfo } from './agents.js'
+import type { AgentBook, AgentSessionInfo, WorktreeMembership } from './agents.js'
 
 export type AgentStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown'
 
@@ -29,6 +29,8 @@ export interface WorkspaceInfo {
   agent_status: AgentStatus
   /** Reported with `workspace.report_metadata`; omitted when empty, as herdr omits it. */
   tokens?: Record<string, string>
+  /** The checkout `worktree.*` opened this workspace for; omitted otherwise. */
+  worktree?: WorktreeMembership
 }
 
 export interface TabInfo {
@@ -119,7 +121,8 @@ export class Snapshot {
       tab_count: tabs.length,
       active_tab_id: publicTabId(workspace.workspaceId, workspace.activeTabId),
       agent_status: rollUp(panes),
-      ...nonEmpty('tokens', this.book?.workspaceTokens(workspace.workspaceId))
+      ...nonEmpty('tokens', this.book?.workspaceTokens(workspace.workspaceId)),
+      ...worktreeField(this.book?.worktreeOf(workspace.workspaceId) ?? null)
     }
   }
 
@@ -195,4 +198,8 @@ function rollUp(panes: readonly PaneRecord[]): AgentStatus {
 function basename(path: string): string {
   const parts = path.split('/').filter((part) => part.length > 0)
   return parts[parts.length - 1] ?? path
+}
+
+function worktreeField(membership: WorktreeMembership | null): { worktree?: WorktreeMembership } {
+  return membership === null ? {} : { worktree: membership }
 }

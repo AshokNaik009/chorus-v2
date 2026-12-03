@@ -267,9 +267,9 @@ function listCommand(store: PluginStore, rest: readonly string[]): number {
  *
  * snake_case, herdr's field names, herdr's nesting. Our own fields are added rather
  * than substituted — `pin` and `installed_hash` have no herdr counterpart and a script
- * that does not know them ignores them. `enabled` is always true: this host has no
- * enable/disable, and a script that filters on it should see every plugin it can run
- * rather than none.
+ * that does not know them ignores them. `enabled` is the record's (herdr's
+ * `plugin enable` / `plugin disable`), and false too when the files are gone, since
+ * neither can run.
  */
 export function herdrPluginListJson(
   plugins: readonly InstalledPluginInfo[],
@@ -286,7 +286,7 @@ export function herdrPluginListJson(
       manifest_path: plugin.manifestPath,
       config_dir: plugin.configDir,
       state_dir: plugin.stateDir,
-      enabled: !plugin.missing,
+      enabled: plugin.enabled && !plugin.missing,
       platforms: plugin.platforms,
       panes: plugin.entrypoints
         .filter((entry) => entry.kind === 'pane')

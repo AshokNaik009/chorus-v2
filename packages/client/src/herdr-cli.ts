@@ -12,6 +12,8 @@
  * `scripts/herdr-parity.mjs` reads `HERDR_COMMANDS` to count CLI parity.
  */
 import { connect } from 'node:net'
+import { homedir } from 'node:os'
+import { isAbsolute, join } from 'node:path'
 import { herdrSocketPath, resolveDaemonPaths } from '@leap-chorus/daemon'
 
 type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'list' | 'map' | 'pane' | 'workspace' | 'tab'
@@ -103,6 +105,42 @@ const TOKEN_FLAGS: Readonly<Record<string, Flag>> = {
   '--token': { param: 'tokens', kind: 'map', entry: tokenEntry },
   '--clear-token': { param: 'tokens', kind: 'map', entry: (name) => [name, null] }
 }
+/** herdr's `normalize_path_arg`: `~` expanded, relative paths made absolute here. */
+function absolutePathArg(value: string): string {
+  const home = process.env['HOME'] ?? homedir()
+  const expanded = value === '~' ? home : value.startsWith('~/') ? join(home, value.slice(2)) : value
+  return isAbsolute(expanded) ? expanded : join(process.cwd(), expanded)
+}
+
+const WORKTREE_SOURCE_FLAGS: Readonly<Record<string, Flag>> = {
+  '--workspace': { param: 'workspace_id', kind: 'string' },
+  '--cwd': { param: 'cwd', kind: 'string', map: absolutePathArg },
+  '--trust-repository': { param: 'trust_repository', kind: 'bool', value: true }
+}
+const FOCUS_FLAGS: Readonly<Record<string, Flag>> = {
+  '--focus': { param: 'focus', kind: 'bool', value: true },
+  '--no-focus': { param: 'focus', kind: 'bool', value: false }
+}
+
+function worktreeSource(params: Record<string, unknown>): Record<string, unknown> {
+  if (params['workspace_id'] !== undefined && params['cwd'] !== undefined) throw new UsageError('--workspace and --cwd cannot be used together')
+  return params
+}
+
+const INTEGRATION_TARGETS = [
+  'pi', 'omp', 'claude', 'codex', 'copilot', 'devin', 'droid', 'kimi', 'opencode', 'kilo', 'hermes',
+  'qodercli', 'qwen', 'cursor', 'mastracode', 'antigravity-cli', 'grok'
+]
+
+function integrationTarget(params: Record<string, unknown>): Record<string, unknown> {
+  const target = String(params['target'])
+  if (target === 'letta') throw new UsageError('the letta integration is not available in this host')
+  if (!INTEGRATION_TARGETS.includes(target) && target !== 'antigravity_cli') {
+    throw new UsageError(`unknown integration target: ${target}\ncurrently supported: ${INTEGRATION_TARGETS.join(', ')}`)
+  }
+  return { ...params, target: target === 'antigravity-cli' ? 'antigravity_cli' : target }
+}
+
 const REPORT_FLAGS: Readonly<Record<string, Flag>> = {
   '--source': { param: 'source', kind: 'string' },
   '--agent': { param: 'agent', kind: 'string' },
@@ -440,7 +478,119 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
 
   // ---- server
   { path: ['server', 'stop'], method: 'server.stop' },
-  { path: ['server', 'reload-config'], method: 'server.reload_config' }
+  { path: ['server', 'reload-config'], method: 'server.reload_config' },
+  {
+    path: ['server', 'agent-manifests'], method: 'server.agent_manifests', id: 'cli:server:agent-manifests',
+    flags: { '--json': { param: '__json', kind: 'bool', value: true } },
+    run: agentManifestsFlow
+  },
+  { path: ['server', 'reload-agent-manifests'], method: 'server.reload_agent_manifests', id: 'cli:server:reload-agent-manifests' },
+
+  // ---- notifications (herdr's `src/cli/notification_bindings.rs`)
+  {
+    path: ['notification', 'show'], method: 'notification.show', id: 'cli:notification:show',
+    positionals: [{ param: 'title', kind: 'string' }],
+    flags: {
+      '--body': { param: 'body', kind: 'string' },
+      '--position': { param: 'position', kind: 'string', choices: ['top-left', 'top-right', 'bottom-left', 'bottom-right'] },
+      '--sound': { param: 'sound', kind: 'string', choices: ['none', 'done', 'request'] }
+    },
+    // `none` is the server's default, so herdr leaves it out.
+    finish: (params) => {
+      if (params['sound'] === 'none') delete params['sound']
+      return params
+    }
+  },
+
+  // ---- worktrees (herdr's `src/cli/worktree_bindings.rs`)
+  {
+    path: ['worktree', 'list'], method: 'worktree.list', id: 'cli:worktree:list',
+    flags: { ...WORKTREE_SOURCE_FLAGS },
+    finish: worktreeSource
+  },
+  {
+    path: ['worktree', 'create'], method: 'worktree.create', id: 'cli:worktree:create',
+    defaults: { focus: false },
+    flags: {
+      ...WORKTREE_SOURCE_FLAGS, ...FOCUS_FLAGS,
+      '--branch': { param: 'branch', kind: 'string' },
+      '--base': { param: 'base', kind: 'string' },
+      '--path': { param: 'path', kind: 'string', map: absolutePathArg },
+      '--label': { param: 'label', kind: 'string' }
+    },
+    finish: worktreeSource
+  },
+  {
+    path: ['worktree', 'open'], method: 'worktree.open', id: 'cli:worktree:open',
+    defaults: { focus: false },
+    flags: {
+      ...WORKTREE_SOURCE_FLAGS, ...FOCUS_FLAGS,
+      '--path': { param: 'path', kind: 'string', map: absolutePathArg },
+      '--branch': { param: 'branch', kind: 'string' },
+      '--label': { param: 'label', kind: 'string' }
+    },
+    finish: (params) => {
+      if ((params['path'] === undefined) === (params['branch'] === undefined)) throw new UsageError('worktree open requires exactly one of --path or --branch')
+      return worktreeSource(params)
+    }
+  },
+  {
+    path: ['worktree', 'remove'], method: 'worktree.remove', id: 'cli:worktree:remove',
+    defaults: { force: false },
+    flags: {
+      '--workspace': { param: 'workspace_id', kind: 'string' },
+      '--force': { param: 'force', kind: 'bool', value: true },
+      '--trust-repository': { param: 'trust_repository', kind: 'bool', value: true }
+    },
+    finish: (params) => {
+      if (params['workspace_id'] === undefined) throw new UsageError('missing required --workspace')
+      return params
+    }
+  },
+
+  // ---- integrations (herdr's `src/cli/integration.rs`; ours ask the server, which
+  // installs them, so the answer is the server's messages)
+  {
+    path: ['integration', 'install'], method: 'integration.install', id: 'cli:integration:install',
+    positionals: [{ param: 'target', kind: 'string' }], finish: integrationTarget, run: integrationMessagesFlow
+  },
+  {
+    path: ['integration', 'uninstall'], method: 'integration.uninstall', id: 'cli:integration:uninstall',
+    positionals: [{ param: 'target', kind: 'string' }], finish: integrationTarget, run: integrationMessagesFlow
+  },
+  {
+    path: ['integration', 'status'], method: 'integration.list', id: 'cli:integration:status',
+    flags: { '--outdated-only': { param: '__outdated', kind: 'bool', value: true } },
+    run: integrationStatusFlow
+  },
+
+  // ---- plugins (herdr's `src/cli/plugin.rs`). `plugin list`, `plugin action invoke`
+  // and `plugin pane open` stay ours (`plugin-cli.ts`) for now: they answer offline
+  // and drive the shim, and their herdr-shaped rows are the next item.
+  {
+    path: ['plugin', 'link'], method: 'plugin.link', id: 'cli:plugin',
+    positionals: [{ param: 'path', kind: 'string' }],
+    defaults: { enabled: true },
+    flags: {
+      '--disabled': { param: 'enabled', kind: 'bool', value: false },
+      '--enabled': { param: 'enabled', kind: 'bool', value: true }
+    },
+    // herdr's `current_dir().join(path)`: an absolute path stays as it is.
+    finish: (params) => {
+      const path = String(params['path'])
+      return { ...params, path: isAbsolute(path) ? path : join(process.cwd(), path) }
+    }
+  },
+  { path: ['plugin', 'unlink'], method: 'plugin.unlink', id: 'cli:plugin', positionals: [{ param: 'plugin_id', kind: 'string' }] },
+  { path: ['plugin', 'enable'], method: 'plugin.enable', id: 'cli:plugin', positionals: [{ param: 'plugin_id', kind: 'string' }] },
+  { path: ['plugin', 'disable'], method: 'plugin.disable', id: 'cli:plugin', positionals: [{ param: 'plugin_id', kind: 'string' }] },
+  { path: ['plugin', 'action', 'list'], method: 'plugin.action.list', id: 'cli:plugin', flags: { '--plugin': { param: 'plugin_id', kind: 'string' } } },
+  {
+    path: ['plugin', 'log', 'list'], method: 'plugin.log.list', id: 'cli:plugin',
+    flags: { '--plugin': { param: 'plugin_id', kind: 'string' }, '--limit': { param: 'limit', kind: 'number' } }
+  },
+  { path: ['plugin', 'pane', 'focus'], method: 'plugin.pane.focus', id: 'cli:plugin', positionals: [{ param: 'pane_id', kind: 'string' }] },
+  { path: ['plugin', 'pane', 'close'], method: 'plugin.pane.close', id: 'cli:plugin', positionals: [{ param: 'pane_id', kind: 'string' }] }
 ]
 
 export class UsageError extends Error {}
@@ -750,6 +900,55 @@ async function agentExplainFlow(request: HerdrRequest, send: (request: HerdrRequ
         lines.push(`    region: bytes=${Number(evidence['region_bytes'] ?? 0)} preview=${JSON.stringify(evidence['region_preview'] ?? '')}`)
       }
     }
+  }
+  return { response, text: `${lines.join('\n')}\n` }
+}
+
+/** herdr's `integration install|uninstall`: the messages, one per line. */
+async function integrationMessagesFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown; text?: string }> {
+  const response = (await send(request)) as { result?: { details?: { messages?: unknown } } }
+  const messages = response.result?.details?.messages
+  if (!Array.isArray(messages)) return { response }
+  return { response, text: messages.map((message) => `${String(message)}\n`).join('') }
+}
+
+/**
+ * herdr's `integration status`: one `target: state` line per integration this host can
+ * install. herdr's line also names the hook's version and path, which `integration.list`
+ * does not carry.
+ */
+async function integrationStatusFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown; text?: string }> {
+  const { __outdated, ...params } = request.params
+  const response = (await send({ ...request, params })) as { result?: { integrations?: Record<string, unknown>[] } }
+  const integrations = response.result?.integrations
+  if (integrations === undefined) return { response }
+  const label = (state: unknown): string => (state === 'not_installed' ? 'not installed' : String(state))
+  const lines = integrations
+    .filter((entry) => (__outdated === true ? entry['state'] === 'outdated' : entry['state'] !== 'not_installed' || entry['available'] === true))
+    .map((entry) => `${String(entry['label'])}: ${label(entry['state'])}\n`)
+  return { response, text: lines.join('') }
+}
+
+/** herdr's `server agent-manifests`: the status as text, `--json` for the response. */
+async function agentManifestsFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown; text?: string }> {
+  const { __json, ...params } = request.params
+  const response = (await send({ ...request, params })) as { result?: Record<string, unknown> }
+  const result = response.result
+  if (result === undefined || __json === true) return { response }
+  const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
+  const lines = [
+    `last check: ${typeof result['last_check_unix'] === 'number' ? String(result['last_check_unix']) : 'never'}`,
+    `result: ${str(result['last_result'], 'not checked')}`,
+    ''
+  ]
+  const manifests = Array.isArray(result['manifests']) ? (result['manifests'] as Record<string, unknown>[]) : []
+  for (const manifest of manifests) {
+    const shadowing = manifest['local_override_shadowing_remote'] === true
+    const marker = shadowing ? '!' : typeof manifest['remote_update_error'] === 'string' ? 'x' : ' '
+    lines.push(`${marker} ${str(manifest['agent'], '-').padEnd(9)} ${str(manifest['source_kind'], '-').padEnd(14)} active ${str(manifest['active_version'], '-').padEnd(14)} remote ${str(manifest['cached_remote_version'], '-').padEnd(14)} ${str(manifest['remote_update_result'], 'not checked')}`)
+    if (typeof manifest['remote_update_error'] === 'string') lines.push(`  ${manifest['remote_update_error']}`)
+    else if (shadowing) lines.push('  local override shadows cached remote rules')
+    else if (typeof manifest['warning'] === 'string') lines.push(`  ${manifest['warning']}`)
   }
   return { response, text: `${lines.join('\n')}\n` }
 }

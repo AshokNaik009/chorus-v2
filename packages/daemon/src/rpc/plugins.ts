@@ -50,9 +50,17 @@ export interface PluginContext extends ModelContext {
 const PLACEMENTS: readonly PluginPlacement[] = ['split', 'tab']
 const DIRECTIONS = ['right', 'down'] as const
 
-/** Which pane is currently showing which entrypoint. Lives for the daemon's lifetime. */
+/**
+ * Which pane is currently showing which entrypoint, and which plugin opened each pane.
+ * Lives for the daemon's lifetime.
+ *
+ * Two maps, because the two front doors differ: our `plugin.pane.open` keeps one pane
+ * per entrypoint (the slot), while herdr's opens a new one every time and only records
+ * the owner (`plugin_panes`), which `plugin.pane.focus` / `.close` check.
+ */
 export class PluginPaneIndex {
   private readonly panes = new Map<string, string>()
+  private readonly owners = new Map<string, { pluginId: string; entrypointId: string }>()
 
   private static key(pluginId: string, entrypointId: string): string {
     return `${pluginId}\u0000${entrypointId}`
@@ -64,10 +72,25 @@ export class PluginPaneIndex {
 
   set(pluginId: string, entrypointId: string, paneId: string): void {
     this.panes.set(PluginPaneIndex.key(pluginId, entrypointId), paneId)
+    this.owners.set(paneId, { pluginId, entrypointId })
   }
 
   forget(pluginId: string, entrypointId: string): void {
-    this.panes.delete(PluginPaneIndex.key(pluginId, entrypointId))
+    const key = PluginPaneIndex.key(pluginId, entrypointId)
+    const paneId = this.panes.get(key)
+    if (paneId !== undefined) this.owners.delete(paneId)
+    this.panes.delete(key)
+  }
+
+  /** The plugin and entrypoint a pane was opened for, if it was. */
+  ownerOf(paneId: string): { pluginId: string; entrypointId: string } | null {
+    return this.owners.get(paneId) ?? null
+  }
+
+  /** herdr's unlink drops a plugin's pane records; the panes keep running. */
+  forgetPlugin(pluginId: string): void {
+    for (const key of [...this.panes.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.panes.delete(key)
+    for (const [paneId, owner] of [...this.owners]) if (owner.pluginId === pluginId) this.owners.delete(paneId)
   }
 }
 
@@ -219,6 +242,7 @@ function requirePlugin(context: PluginContext, pluginId: string): InstalledPlugi
   const plugin = context.plugins.get(pluginId)
   if (plugin === null) throw badRequest(`no plugin '${pluginId}' is installed`)
   if (plugin.missing) throw badRequest(`${pluginId} is registered but its files are gone from ${plugin.root}`)
+  if (!plugin.enabled) throw badRequest(`plugin ${pluginId} is disabled`)
   return plugin
 }
 

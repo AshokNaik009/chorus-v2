@@ -282,12 +282,143 @@ Divergences, named:
 Score after this slice: methods 70/100, events 21/26, CLI 50/96, config 4/205
 (all 145/427, from 113).
 
+## Done (fifth slice): worktrees, session, integrations, plugins
+
+The last 30 methods, so every herdr method now answers. Each module ports its herdr
+file; results, error codes and messages are herdr's.
+
+- **Worktrees** (`herdr-api/worktree-api.ts`, herdr's `src/app/api/worktrees.rs` and
+  `src/app/worktrees.rs`). `worktree.list|create|open|remove`. herdr's `git_space`
+  (the key is the canonical git-common-dir, the repo name is the parent of `.git`,
+  and a checkout is linked when its git-dir differs from the common dir). The
+  methods also port read vs create source resolution, `linked_worktree_source`, and
+  the parent workspace made on demand and marked primary. Branches are generated as
+  `worktree/{adj}-{noun}-{hex4}` and paths default to
+  `~/.herdr/worktrees/<repo>/<branch-slug>`. Git is called as `show-ref`, then
+  `worktree add` with or without `-b`. Remove runs under `LC_ALL=C`, with force
+  recovery and `dirty_worktree_requires_force`. After a remove the workspace closes,
+  and if it was in front, the group's primary checkout takes focus.
+  `worktree_operation_in_progress` refuses concurrent operations on one checkout.
+  Membership is herdr's `worktree_space`, kept in the agent book and shown as
+  `WorkspaceInfo.worktree`.
+- **Session and client shell** (`herdr-api/session-api.ts`).
+  - `session.snapshot` returns herdr's `SessionSnapshot`: focus, workspaces, tabs,
+    panes, layouts and agents.
+  - `workspace.move_block` returns `workspace_list` with herdr's four validation
+    errors.
+  - `notification.show` uses herdr's sanitizer (80 and 240 characters), a 1 s rate
+    limit, and the `no_foreground_client` reason. It reaches the attached TUIs only,
+    as a new `client.notification` event: the status line shows it and the sound
+    plays.
+  - `client.window_title.set|clear` sanitizes like herdr (200 characters, no
+    ESC/BEL/ST) and sends `client.window_title`, which the TUI writes as OSC 2.
+  - Some methods answer with the error herdr gives when the thing is absent:
+    `client_shell.surface.set` → `connection_local_only`, `command.invoke` →
+    `command_not_found`, `popup.close` → `popup_not_open`,
+    `product_announcement.dismiss` → `stale_announcement`, `release_notes.dismiss` →
+    `stale_release_notes`.
+  - `server.agent_manifests` and `server.reload_agent_manifests` read the detector's
+    manifest registry (bundled or local override, version, warning).
+- **Integrations.** `integration.list` covers herdr's 17 targets with
+  `not_installed|current|outdated` and a PATH probe. `integration.install|uninstall`
+  use the Settings installer and return herdr's messages. `uninstallIntegration` is
+  new in `integration/install.ts`: it removes the hook and only our entries from
+  `~/.claude/settings.json` / `opencode.json`, leaving everything else as it was.
+- **Plugins** (`herdr-api/plugin-api.ts`, herdr's `src/app/api/plugins/`).
+  - Plugins are shown in herdr's `InstalledPluginInfo` shape.
+  - `plugin.link` requires `min_herdr_version` (`invalid_plugin_min_herdr_version`,
+    `plugin_requires_newer_herdr`) and records the linked root, which is never copied
+    or deleted.
+  - `plugin.unlink` drops the record and keeps the files.
+  - `plugin.enable|disable` persist in the registry. A disabled plugin is refused by
+    both front doors (`plugin_disabled`) and clears its agent view.
+  - `plugin.action.list|invoke` resolve qualified ids and `ambiguous_plugin_action`.
+    Invoke returns the running log record and finishes it in the background.
+    Commands get herdr's env (`HERDR_PLUGIN_*`, `HERDR_PLUGIN_CONTEXT_JSON` with
+    herdr's invocation context, `correlation_id` = the request id). A relative
+    program runs from the plugin root.
+  - `plugin.log.list` returns the newest 200 entries, limit 50 by default.
+  - `plugin.pane.open|focus|close` support split, tab and zoomed placements and
+    herdr's placement/size validation. Each open makes a new pane, as in herdr, and
+    `focus`/`close` accept only panes a plugin opened.
+- **Events.** `worktree_created|opened|removed` are pushed by their handlers.
+  `workspace_reordered` replaces the diff's `workspace_moved` for a block move
+  (`EventHub.rewriteNext`). `workspace_updated` fires on membership changes. The only
+  event still not sent is `pane_output_changed`, which herdr's schema declares but
+  herdr never emits.
+- **CLI** (18 rows):
+  - `worktree list|create|open|remove`: herdr's ids, `focus: false` and
+    `force: false` defaults, `--cwd`/`--path` made absolute with `~` expanded, and
+    herdr's usage errors.
+  - `notification show`.
+  - `integration install|uninstall`, which print the messages, and
+    `integration status`.
+  - `server agent-manifests`, which prints herdr's table or `--json`, and
+    `server reload-agent-manifests`.
+  - `plugin link|unlink|enable|disable`, `plugin action list`, `plugin log list`,
+    `plugin pane focus|close`.
+
+Verified on a scratch daemon (temp HOME and data root, a scratch git repo). Worktrees:
+`worktree create --branch topic --focus` (the parent workspace gets its membership and
+the new one opens in `~/.herdr/worktrees/repo/topic`), `list`, `open --branch side` on
+an existing checkout and then `already_open: true`, `linked_worktree_source` from a
+linked workspace, the two usage errors, and `remove` refused as dirty then `--force`
+(the parent took focus). A subscription received `workspace_updated`,
+`worktree_created`, `worktree_opened` ×2, `workspace_closed`, `worktree_removed` and
+`workspace_reordered`. `move_block` reordered the workspaces and returned its three
+errors. `session.snapshot` returned all of its fields, and the fixed-error methods
+answered with herdr's codes. With a TUI attached in a PTY: `notification show` →
+`shown`, then `rate_limited` within 1 s, `no_foreground_client` without a TUI, and
+`invalid_params` for an empty title. The status line showed `build failed` /
+`line1 line2`, and window title set/clear wrote OSC 2 (`my title`, then empty).
+Integrations: `install claude` wrote the hook and merged into a seeded
+`settings.json`, `status` showed `claude: current`, and `uninstall` restored the file
+to exactly `{"theme":"dark"}`; a second uninstall printed the "no … found" lines.
+opencode did the same round trip; `codex` → `integration_install_failed`; `letta` →
+usage error. Plugins: `link --disabled`, `plugin_disabled` from both front doors,
+`enable`, `action list`, invoke by qualified id (the log went from `running` to
+`succeeded` with the env and context in stdout, cwd = plugin root), and `log list`.
+`pane.open` split, tab and popup (`ok`) worked, along with the width-only-for-popup
+error and the unknown entrypoint. `pane focus|close`, then `plugin_pane_not_found` for
+the closed pane and for a non-plugin pane. `unlink` returned `removed: true`, then
+`false`, and the files were kept. The min-version errors (missing, 9.0.0) also
+answered as expected, and enable/disable state survived a daemon restart.
+`server agent-manifests` printed text and `--json`.
+
+Divergences, named:
+- Worktree membership lives in the agent book and is not persisted (as the book
+  isn't). `worktrees.directory` is not a config key yet, so it is always herdr's
+  default. Remove does not stop panes before deleting.
+- `notification.show` has no `[ui.toast]` setting (never `disabled`) and no toast
+  surface: it goes on the TUI's status line and ignores `position`. Clearing the
+  window title writes an empty title rather than restoring `ui.window_title`.
+- `command.invoke`: there are no custom commands until phase 16. Popups, the product
+  announcement and release notes are phase 17 / not present, so their methods always
+  give herdr's "nothing current" error.
+- Agent manifests carry no remote fields (no remote feed; phase 18).
+- Integrations: claude and opencode only. The other 15 targets answer
+  `integration_install_failed` (phase 18). Hooks live under the data root, and
+  `integration status` prints `target: state` without herdr's version and path.
+- Plugins (v1 is phase 20):
+  - `[[events]]`, `[[startup]]`, `[[link_handlers]]`, pane `width`/`height` and
+    action `contexts` are not run or kept; ignored keys are reported as `warnings`.
+  - `overlay` and `popup` open as a zoomed split, and `popup` answers `ok`.
+  - `build` is omitted.
+  - No offline `plugin link` (the CLI needs the server).
+  - `plugin list`, `plugin action invoke` and `plugin pane open` keep our CLI, which
+    answers offline and drives the shim. Their herdr rows are item 5.
+- Our `plugin list --json` now reports the stored `enabled` (it was always true).
+
+Score after this slice: methods 100/100, events 25/26, CLI 68/96, config 4/205
+(all 197/427, from 145).
+
 ## Remaining, in order
 
 2. ~~`pane.{layout,neighbor,…,link.*}`, `layout.*`~~: done (third slice).
 3. ~~`agent.*`, `pane.report_*` / `release_agent` / `clear_agent_authority`,
    `workspace.report_metadata`~~: done (fourth slice).
-4. `worktree.*`, `workspace.move_block`, `session.snapshot`, `notification.show`,
-   `client.window_title.*`, `integration.*`, `plugin.*`, `server.agent_manifests`.
+4. ~~`worktree.*`, `workspace.move_block`, `session.snapshot`, `notification.show`,
+   `client.window_title.*`, `integration.*`, `plugin.*`, `server.agent_manifests`~~:
+   done (fifth slice).
 5. The CLI rows for each, `api schema` / `api snapshot`, `status`, `completion`.
 6. Short public ids; plugins' `HERDR_PANE_ID` in the public form.

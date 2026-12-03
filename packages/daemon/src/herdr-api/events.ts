@@ -21,8 +21,11 @@
  * `workspace.report_metadata` (or a token expiry) changes a workspace's tokens, as
  * herdr's `emit_workspace_token_updated` does.
  *
- * Not derived yet, and named: `workspace_reordered` (a `move_block` reads as moves),
- * `pane_output_changed`, and the three `worktree_*` events.
+ * `workspace_reordered` and the three `worktree_*` events are pushed by their handlers
+ * (`workspace.move_block`, `worktree.*`), as herdr's are: a block move replaces the
+ * `workspace_moved` the diff would have named (`EventHub.rewriteNext`), and a worktree
+ * event follows the workspace events its operation caused. Not sent, and named:
+ * `pane_output_changed`, which herdr's schema declares and herdr itself never emits.
  */
 import { DEFAULT_VIEWPORT } from '@leap-chorus/core'
 import type { PaneInfo, TabInfo, WorkspaceInfo } from './shapes.js'
@@ -35,7 +38,7 @@ export interface EventEnvelope {
   readonly data: { readonly type: string } & Record<string, unknown>
 }
 
-function envelope(type: string, data: Record<string, unknown>): EventEnvelope {
+export function envelope(type: string, data: Record<string, unknown>): EventEnvelope {
   return { event: type, data: { type, ...data } }
 }
 
@@ -207,6 +210,37 @@ export function bookEvents(snapshot: Snapshot, change: { panes?: readonly string
 }
 
 /**
+ * Events a handler pushes itself, because it knows what its action *was*: herdr's
+ * `emit_worktree_*_event`, the `workspace_reordered` of `handle_workspace_move_block`,
+ * and the `workspace_updated` of `set_worktree_membership` (a change the snapshot diff
+ * cannot see, since the membership lives in the agent book).
+ */
+export function workspaceUpdatedEvent(workspace: WorkspaceInfo): EventEnvelope {
+  return envelope('workspace_updated', { workspace })
+}
+
+export function workspaceReorderedEvent(workspaceIds: readonly string[], beforeWorkspaceId: string | null, workspaces: readonly WorkspaceInfo[]): EventEnvelope {
+  return envelope('workspace_reordered', { workspace_ids: workspaceIds, before_workspace_id: beforeWorkspaceId, workspaces })
+}
+
+export function worktreeCreatedEvent(workspace: WorkspaceInfo, worktree: Record<string, unknown>): EventEnvelope {
+  return envelope('worktree_created', { workspace, worktree })
+}
+
+export function worktreeOpenedEvent(workspace: WorkspaceInfo, worktree: Record<string, unknown>, alreadyOpen: boolean): EventEnvelope {
+  return envelope('worktree_opened', { workspace, worktree, already_open: alreadyOpen })
+}
+
+export function worktreeRemovedEvent(
+  workspaceId: string,
+  workspace: WorkspaceInfo | null,
+  worktree: Record<string, unknown>,
+  forced: boolean
+): EventEnvelope {
+  return envelope('worktree_removed', { workspace_id: workspaceId, ...(workspace === null ? {} : { workspace }), worktree, forced })
+}
+
+/**
  * Is `id` the one element that moved? Moving one element shifts its neighbours too;
  * only the element whose removal makes the two orders equal is the one that moved.
  */
@@ -230,6 +264,7 @@ export class EventHub {
   private readonly history: { seq: number; event: EventEnvelope }[] = []
   private readonly listeners = new Set<(seq: number, event: EventEnvelope) => void>()
   private last: Snapshot | null = null
+  private rewrite: ((events: EventEnvelope[]) => EventEnvelope[]) | null = null
 
   get current(): number {
     return this.sequence
@@ -240,7 +275,24 @@ export class EventHub {
     const prev = this.last
     this.last = snapshot
     if (prev === null) return
-    for (const event of deriveEvents(prev, snapshot, areaOf)) this.push(event)
+    let events = deriveEvents(prev, snapshot, areaOf)
+    const rewrite = this.rewrite
+    this.rewrite = null
+    if (rewrite !== null) events = rewrite(events)
+    for (const event of events) this.push(event)
+  }
+
+  /**
+   * Rewrite the events of the next observed change: a handler that knows what a change
+   * *was* (a block move) names it, where the diff alone would name its parts. Cleared by
+   * that observation, or by `cancelRewrite` when the action changed nothing.
+   */
+  rewriteNext(rewrite: (events: EventEnvelope[]) => EventEnvelope[]): void {
+    this.rewrite = rewrite
+  }
+
+  cancelRewrite(): void {
+    this.rewrite = null
   }
 
   push(event: EventEnvelope): void {

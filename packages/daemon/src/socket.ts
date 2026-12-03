@@ -9,6 +9,7 @@
 
 import { chmodSync, existsSync, unlinkSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   ErrorCodes,
@@ -59,6 +60,9 @@ import { assertSocketPathFits, herdrSocketPath, type DaemonPaths } from './paths
 import { HerdrApiServer } from './herdr-api/server.js'
 import { ensurePrivateDirectory } from './lock.js'
 import { SessionManager } from './sessions.js'
+
+/** The TUI's `clientName`: herdr's "client shell", the one that shows toasts and titles. */
+const CLIENT_SHELL_NAME = 'leap-chorus-tui'
 
 /** Re-exported from the rpc helpers so every handler throws the same type. */
 const RequestError = ModelRequestError
@@ -178,7 +182,8 @@ export class DaemonServer {
    * not have. A cached store would therefore go stale the moment a user installed
    * something, and the file is a few hundred bytes.
    */
-  private pluginContext(): pluginRpc.PluginContext {
+  /** @internal Shared with the herdr front door. */
+  pluginContext(): pluginRpc.PluginContext {
     return {
       ...this.modelContext(),
       plugins: new PluginStore(this.paths.dataRoot),
@@ -311,8 +316,14 @@ export class DaemonServer {
           model: daemon.modelContext(),
           version: HERDR_COMPAT_VERSION,
           stop: () => daemon.options.onShutdownRequested?.(),
-          // No plugin enable/disable yet (phase 20): an installed plugin is enabled.
-          plugin: (id) => (new PluginStore(daemon.paths.dataRoot).get(id) === null ? null : { enabled: true }),
+          plugin: (id) => {
+            const plugin = new PluginStore(daemon.paths.dataRoot).get(id)
+            return plugin === null ? null : { enabled: plugin.enabled }
+          },
+          plugins: () => daemon.pluginContext(),
+          integrations: () => daemon.integrationOptions(),
+          worktreeDirectory: () => daemon.worktreeDirectory(),
+          toShellClients: (event) => daemon.toShellClients(event),
           reloadConfig: () => {
             const result = daemon.reloadConfig({})
             return { ok: result.errors.length === 0, problems: [...result.problems, ...result.errors.map((message) => ({ message }))] }
@@ -360,6 +371,28 @@ export class DaemonServer {
       if (droppable && client.connection.saturated) continue
       client.connection.send(event)
     }
+  }
+
+  /**
+   * herdr's `send_to_client_shells`: an event for the attached TUIs only (not hooks or
+   * one-shot CLI connections). Returns how many received it.
+   */
+  toShellClients(event: EventMessage): number {
+    let sent = 0
+    for (const client of this.clients) {
+      if (!client.handshaken || client.connection.isClosed || client.name !== CLIENT_SHELL_NAME) continue
+      client.connection.send(event)
+      sent += 1
+    }
+    return sent
+  }
+
+  /**
+   * herdr's `worktrees.directory` (default `~/.herdr/worktrees`), expanded against
+   * `$HOME`. The key is not in our config schema yet, so the default is herdr's.
+   */
+  worktreeDirectory(): string {
+    return join(process.env['HOME'] ?? homedir(), '.herdr', 'worktrees')
   }
 
   /**
@@ -719,7 +752,8 @@ export class DaemonServer {
    * them beside the socket also means one `LEAP_CHORUS_DATA_DIR` isolates a test
    * completely.
    */
-  private integrationOptions(): IntegrationOptions {
+  /** @internal Shared with the herdr front door. */
+  integrationOptions(): IntegrationOptions {
     return {
       hookDir: join(this.paths.dataRoot, 'integrations'),
       // An ephemeral daemon is a test's daemon. Its data root is a temp directory that

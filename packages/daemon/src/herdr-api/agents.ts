@@ -240,9 +240,23 @@ export function liveAgent(pane: PaneRecord | undefined): string | null {
   return pane.agent ?? null
 }
 
+/** herdr's `WorktreeSpaceMembership`, as its API spells it (`WorkspaceWorktreeInfo`). */
+export interface WorktreeMembership {
+  readonly repo_key: string
+  readonly repo_name: string
+  readonly repo_root: string
+  readonly checkout_path: string
+  readonly is_linked_worktree: boolean
+}
+
 export class AgentBook {
   private readonly panes = new Map<string, PaneEntry>()
   private readonly workspaces = new Map<string, Tokens>()
+  /**
+   * herdr's `Workspace.worktree_space`: the Git checkout a workspace was opened for by
+   * `worktree.*`, which shell navigation does not change. Dropped with the workspace.
+   */
+  private readonly worktreeSpaces = new Map<string, WorktreeMembership>()
   private seq = 0
   private timer: NodeJS.Timeout | null = null
   view: AgentView | null = null
@@ -287,6 +301,18 @@ export class AgentBook {
       completionSeq: entry?.completionSeq ?? null,
       revision: entry?.revision ?? 0
     }
+  }
+
+  worktreeOf(workspaceId: string): WorktreeMembership | null {
+    return this.worktreeSpaces.get(workspaceId) ?? null
+  }
+
+  /** Whether the membership changed (herdr's `set_worktree_membership`). */
+  setWorktree(workspaceId: string, membership: WorktreeMembership): boolean {
+    const before = this.worktreeSpaces.get(workspaceId)
+    if (before !== undefined && JSON.stringify(before) === JSON.stringify(membership)) return false
+    this.worktreeSpaces.set(workspaceId, membership)
+    return true
   }
 
   workspaceTokens(workspaceId: string): Record<string, string> {
@@ -435,6 +461,7 @@ export class AgentBook {
     const live = new Set(state.panes.map((pane) => pane.paneId))
     for (const id of this.panes.keys()) if (!live.has(id)) this.panes.delete(id)
     for (const id of this.workspaces.keys()) if (!state.workspaces.some((w) => w.workspaceId === id)) this.workspaces.delete(id)
+    for (const id of this.worktreeSpaces.keys()) if (!state.workspaces.some((w) => w.workspaceId === id)) this.worktreeSpaces.delete(id)
 
     for (const pane of state.panes) {
       const before = this.panes.get(pane.paneId)
