@@ -16,6 +16,7 @@ import { createFrameDecoder, encodeFrame } from '@leap-chorus/protocol'
 import { RequestError } from '../rpc/params.js'
 import { METHODS, type HerdrContext } from './methods.js'
 import { EventHub } from './events.js'
+import { areaOf } from './layout.js'
 import { Snapshot } from './shapes.js'
 import { Streams } from './streams.js'
 
@@ -37,7 +38,7 @@ export class HerdrApiServer {
 
   /** The session model changed: derive herdr's events, then re-check the waits. */
   modelChanged(): void {
-    this.hub.observe(new Snapshot(this.context.model.runtime.snapshot()))
+    this.hub.observe(new Snapshot(this.context.model.runtime.snapshot()), areaOf(this.context.model))
     this.streams.modelChanged()
   }
 

@@ -101,10 +101,91 @@ Divergence: `AgentInfo.name` is `null` and `state_labels` empty (no source yet; 
 
 Score: methods 35/100, events 18/26, CLI 29/96, all 86/427.
 
+## Done (third slice): pane layout methods
+
+Methods (18): `pane.{layout,neighbor,edges,focus_direction,resize,swap,move,process_info,
+clear,edit_scrollback,selection.read,copy_motion,copy_search,link.resolve,link.activate}`,
+`layout.{export,apply,set_split_ratio}`. Result tags, field omission (`skip_serializing_if`),
+reasons (`no_neighbor`, `unchanged`, `same_pane`/`not_found`/`cross_tab`,
+`same_tab`/`zoomed_tab`) and error codes (`invalid_pane_swap`, `target_pane_not_found`,
+`stale_content`, `stale_target`, `stale_pane_target`, `query_too_large`, `invalid_layout`,
+`invalid_target`, `layout_not_found`, `split_not_found`, `invalid_ratio`) follow
+`src/app/api/panes.rs`, `layouts.rs` and `plugins/mod.rs`.
+
+- **Geometry** (`herdr-api/layout.ts`). herdr reads the client's `terminal_area`; the
+  daemon has none, so a tab's area is rebuilt from its panes' terminal sizes (widths add
+  across a left/right split, heights across a top/bottom one), `DEFAULT_VIEWPORT` when a
+  pane has no terminal. The geometric methods use the same area, so `pane.neighbor`
+  agrees with `pane.layout`'s rects. Split ids are herdr's `split_<i>_root|<path>`.
+- **Reused model calls**: `paneFocus`, `paneResize`, `paneSwap`, `paneSplit`, `paneZoom`,
+  `paneRename`, `tabCreate`, `tabClose`, `tabFocus`, `layoutSetSplitRatio`,
+  `paneEditScrollback`, `paneSelectionRead`, `paneCopyMotion`, `paneLinkActivate`. New:
+  `core`'s `pane.move` action (+ `session-model.paneMove`): panes keep their global id, so
+  a move is two tree edits; the source tab closes when emptied, the source workspace when
+  emptied and left. `Session.clear()` (xterm `clear()`, queued behind pending output,
+  bumps `sequence`) backs `pane.clear`.
+- `layout.apply` builds the tree as a new tab (root leaf = the tab's pane; each split
+  splits the pane its first half grows from, with the second half's first leaf's
+  cwd/command/env), labels panes, closes the replaced tab, refocuses when asked or when
+  the replaced tab was active; a failure closes the half-built tab. herdr's limits: 24
+  panes, depth 16.
+- `pane.edit_scrollback` requires the focused pane, then opens `${EDITOR:-vi}` on the
+  scrollback in a focused, zoomed split with herdr's shell line (the TUI command's flow,
+  now daemon-side); the temp file is removed when the editor exits.
+- `pane.copy_search` is herdr's `search_window`: smart case, every match, `current` the
+  first after the cursor (last before, backward), wrapping, a window of 1024 around it
+  with the exact `total`; `content_revision` required. Selection ends are inclusive, as
+  herdr's `Selection::absolute_range`.
+- **Events.** `layout_updated` for every new tab and every tab whose tree, ratios or zoom
+  changed; `pane_moved` for a pane now in a different tab, with `created_*` / `closed_*`.
+  20 of 26 kinds derived.
+- **CLI** (7 new rows, herdr's ids): `pane layout|process-info|edges` (`--current` →
+  `HERDR_PANE_ID` or nothing), `pane neighbor|resize|swap` and `pane focus --direction`
+  (`--current` clears the target, so the server uses the focused pane, as herdr's
+  projection does), `pane move <id> --tab … --split …|--new-tab|--new-workspace` (focus
+  defaults to true on the CLI, false on the socket, as herdr). herdr has no `layout`
+  CLI verbs.
+
+Verified on a scratch daemon (temp data root): a three-pane tab's `pane layout`,
+`neighbor`, `edges`; `focus --direction` both ways (one `no_neighbor`); `resize` (amount
+clamped to 0.5); `swap` by direction, by name, `same_pane`, `not_found`, `no_neighbor`,
+usage exit 2; `pane move` to a new tab, `same_tab`, into a tab with `--target-pane
+--ratio`, to a new workspace and back (`closed_workspace_id`), `tab_not_found`; a
+subscription receiving `pane_moved` / `layout_updated` / `tab_closed` /
+`workspace_closed` in the right places; `layout.export`, `set_split_ratio` (and
+`split_not_found`, `invalid_ratio`, `layout_not_found`); `layout.apply` of a 3-pane tree
+with labels/cwd/command/env, replacing it (label and focus kept), and its error paths;
+`process-info` showing `sleep 30` as the foreground job; `selection.read` (`stale_content`
+on an old revision), `copy_motion`, `copy_search` forward/backward/smart-case;
+`link.resolve` / `link.activate` (and `stale_content` on a moved viewport);
+`pane.clear` emptying the history; `edit_scrollback` refusing an unfocused pane, then
+opening vi on the scrollback and removing the file on `:q!`.
+
+Divergences, named:
+- Rects are in the reconstructed area, without herdr's pane chrome (borders, gaps).
+- `copy_search` and links work per row: a match or URL across a soft wrap is missed.
+  Links come from the text (a known scheme), not OSC 8; `link.resolve` returns at most
+  one region. Columns are string offsets (differ from cells for wide characters).
+- `pane.link.activate` reports `handled: false` always: no plugin `[[link_handlers]]`
+  yet (phase 20).
+- `copy_motion` uses `core`'s motions, not ghostty's word tables.
+- `process_info` asks `ps`; `argv` is the command line split on spaces.
+- `pane.edit_scrollback` opens a zoomed split, not an overlay pane (phase 17).
+- `pane_moved` / `layout_updated` come after the creates and before the closes of the
+  same change; herdr sends the closes first.
+- `pane move` keeps the pane's id; the public id changes with the workspace part only,
+  and the old public id still resolves (the part after the colon), which is herdr's
+  alias behaviour for free.
+
+Not touched: `pane.zoom` still answers our earlier `{zoom: {pane_id, zoomed}}`, not
+herdr's `PaneZoomResult` with `layout`; left for the slice that revisits it.
+
+Score after this slice: methods 53/100, events 20/26, CLI 36/96, config 4/205
+(all 113/427, from 86).
+
 ## Remaining, in order
 
-2. `pane.{layout,neighbor,edges,focus_direction,resize,swap,move,process_info,clear,
-   edit_scrollback,selection.read,copy_motion,copy_search,link.*}`, `layout.*`.
+2. ~~`pane.{layout,neighbor,…,link.*}`, `layout.*`~~: done (third slice).
 3. `agent.*` (list, get, read, explain, send_keys, prompt, rename, focus, start, view),
    `pane.report_*` / `release_agent` / `clear_agent_authority`, `workspace.report_metadata`.
 4. `worktree.*`, `workspace.move_block`, `session.snapshot`, `notification.show`,

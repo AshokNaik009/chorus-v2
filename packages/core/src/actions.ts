@@ -29,6 +29,7 @@ import {
   neighbor,
   paneCount,
   paneIds,
+  paneNode,
   placementOf,
   removePane,
   resizeDirection,
@@ -40,6 +41,7 @@ import {
 import { createPane } from './pane.js'
 import type { AgentStatus, RightClickTarget } from './pane.js'
 import { createTab, focusPaneInTab } from './tab.js'
+import { createWorkspace } from './workspace.js'
 import type { AppState } from './state.js'
 
 /** The reference area used when a caller supplies none. A generous terminal. */
@@ -49,6 +51,15 @@ export const DEFAULT_VIEWPORT: Rect = { x: 0, y: 0, width: 200, height: 50 }
 export type SplitDirection = 'right' | 'down'
 
 export type ZoomMode = 'toggle' | 'on' | 'off'
+
+/**
+ * Where `pane.move` puts a pane: beside a pane of an existing tab, in a new tab of a
+ * workspace, or in a new workspace. herdr's `PaneMoveDestination`.
+ */
+export type PaneMoveDestination =
+  | { readonly type: 'tab'; readonly tabId: string; readonly targetPaneId?: string; readonly split: SplitDirection; readonly ratio?: number }
+  | { readonly type: 'new_tab'; readonly workspaceId?: string; readonly label?: string | null }
+  | { readonly type: 'new_workspace'; readonly label?: string | null; readonly tabLabel?: string | null }
 
 export type Action =
   | { readonly type: 'workspace.create'; readonly cwd?: string; readonly label?: string; readonly focus?: boolean; readonly env?: Readonly<Record<string, string>>; readonly sourceWorkspaceId?: string; readonly command?: string; readonly args?: readonly string[] }
@@ -74,6 +85,7 @@ export type Action =
   | { readonly type: 'pane.scroll'; readonly paneId: string; readonly offsetFromBottom: number }
   | { readonly type: 'pane.input.set'; readonly paneId: string; readonly rightClick: RightClickTarget }
   | { readonly type: 'layout.set_split_ratio'; readonly tabId?: string; readonly paneId?: string; readonly path: readonly boolean[]; readonly ratio: number }
+  | { readonly type: 'pane.move'; readonly paneId: string; readonly destination: PaneMoveDestination; readonly focus?: boolean }
   // Runtime-originated facts. The runtime owns them; the state records them.
   | { readonly type: 'runtime.pane_bound'; readonly paneId: string; readonly sessionId: string }
   | { readonly type: 'runtime.pane_exited'; readonly paneId: string }
@@ -184,6 +196,8 @@ export function applyAction(state: AppState, action: Action): ActionResult {
       return paneInputSet(state, action)
     case 'layout.set_split_ratio':
       return layoutSetSplitRatio(state, action)
+    case 'pane.move':
+      return paneMove(state, action)
     case 'runtime.pane_bound':
       return runtimePaneBound(state, action)
     case 'runtime.pane_exited':
@@ -652,6 +666,129 @@ function layoutSetSplitRatio(
   }
   tab.layout = next
   return done(state)
+}
+
+/**
+ * Move a live pane to another tab or workspace (herdr's `handle_pane_move`).
+ *
+ * Panes have one global id here, so a move is two tree edits and no PTY work: the
+ * session keeps running and keeps its id. The source tab closes when the pane was its
+ * last; the source workspace closes when that was its last tab and the pane left the
+ * workspace. A zoomed source or target tab, or the source tab itself, refuse: herdr
+ * answers those as unchanged moves, which the caller checks before dispatching.
+ */
+function paneMove(state: AppState, action: Extract<Action, { type: 'pane.move' }>): ActionResult {
+  const paneId = action.paneId
+  const pane = state.panes.get(paneId)
+  if (!pane) return fail(state, `no pane ${paneId}`)
+  const source = state.tabOfPane(paneId)
+  if (!source) return fail(state, `pane ${paneId} is not in a layout`)
+  const sourceWorkspace = state.workspaces.get(source.workspaceId)
+  if (!sourceWorkspace) return fail(state, `tab ${source.id} has no workspace`)
+  if (source.zoomed) return fail(state, 'source tab is zoomed')
+
+  const destination = action.destination
+  let targetTab = null as ReturnType<AppState['tabOfPane']>
+  let targetPaneId: string | null = null
+  if (destination.type === 'tab') {
+    targetTab = state.tabs.get(destination.tabId) ?? null
+    if (!targetTab) return fail(state, `no tab ${destination.tabId}`)
+    if (targetTab === source) return noop(state)
+    if (targetTab.zoomed) return fail(state, 'target tab is zoomed')
+    targetPaneId = destination.targetPaneId ?? targetTab.focusedPaneId
+    if (!hasPane(targetTab.layout, targetPaneId)) return fail(state, `pane ${targetPaneId} is not in tab ${targetTab.id}`)
+  }
+  let targetWorkspaceId: string
+  if (destination.type === 'tab') targetWorkspaceId = (targetTab as NonNullable<typeof targetTab>).workspaceId
+  else if (destination.type === 'new_tab') targetWorkspaceId = destination.workspaceId ?? sourceWorkspace.id
+  else targetWorkspaceId = ''
+  if (destination.type === 'new_tab' && !state.workspaces.has(targetWorkspaceId)) return fail(state, `no workspace ${targetWorkspaceId}`)
+
+  // 1. Take the pane out of its tab. A last pane leaves the tab to be removed below,
+  //    once the pane has somewhere else to be.
+  const sourceEmptied = paneCount(source.layout) <= 1
+  if (!sourceEmptied) {
+    const next = removePane(source.layout, paneId)
+    if (next === null) return fail(state, 'refusing to empty a layout')
+    source.layout = next
+    if (source.focusedPaneId === paneId) {
+      const remembered = source.previousFocusedPaneId
+      source.focusedPaneId = remembered !== null && hasPane(next, remembered) ? remembered : (paneIds(next)[0] as string)
+      source.previousFocusedPaneId = null
+    }
+    if (source.previousFocusedPaneId !== null && !hasPane(next, source.previousFocusedPaneId)) source.previousFocusedPaneId = null
+  }
+
+  // 2. Put it where it is going.
+  let tab: NonNullable<typeof targetTab>
+  let workspace: NonNullable<ReturnType<AppState['workspaceOfPane']>>
+  if (destination.type === 'tab') {
+    tab = targetTab as NonNullable<typeof targetTab>
+    workspace = state.workspaces.get(tab.workspaceId) as typeof workspace
+    const direction = destination.split === 'right' ? 'horizontal' : 'vertical'
+    tab.layout = splitPane(tab.layout, targetPaneId as string, direction, paneId, destination.ratio ?? 0.5)
+    if (action.focus === true) focusPaneInTab(tab, paneId)
+  } else if (destination.type === 'new_tab') {
+    workspace = state.workspaces.get(targetWorkspaceId) as typeof workspace
+    tab = createTab({
+      id: state.ids.next('tab'),
+      workspaceId: workspace.id,
+      layout: paneNode(paneId),
+      focusedPaneId: paneId,
+      createdAt: state.now(),
+      ...(destination.label === undefined ? {} : { label: destination.label })
+    })
+    state.tabs.set(tab.id, tab)
+    workspace.tabIds.push(tab.id)
+  } else {
+    const tabId = state.ids.next('tab')
+    const workspaceId = state.ids.next('workspace')
+    tab = createTab({
+      id: tabId,
+      workspaceId,
+      layout: paneNode(paneId),
+      focusedPaneId: paneId,
+      createdAt: state.now(),
+      ...(destination.tabLabel === undefined ? {} : { label: destination.tabLabel })
+    })
+    workspace = createWorkspace({
+      id: workspaceId,
+      cwd: pane.cwd,
+      activeTabId: tabId,
+      createdAt: state.now(),
+      ...(destination.label === undefined ? {} : { label: destination.label })
+    })
+    state.tabs.set(tabId, tab)
+    state.workspaces.set(workspaceId, workspace)
+    state.workspaceOrder.push(workspaceId)
+  }
+
+  // 3. Close what the pane left empty.
+  if (sourceEmptied) {
+    const index = sourceWorkspace.tabIds.indexOf(source.id)
+    sourceWorkspace.tabIds.splice(index, 1)
+    state.tabs.delete(source.id)
+    if (sourceWorkspace.tabIds.length === 0) {
+      state.workspaces.delete(sourceWorkspace.id)
+      const at = state.workspaceOrder.indexOf(sourceWorkspace.id)
+      if (at >= 0) state.workspaceOrder.splice(at, 1)
+      if (state.activeWorkspaceId === sourceWorkspace.id) {
+        state.activeWorkspaceId = state.workspaceOrder[Math.min(at, state.workspaceOrder.length - 1)] ?? null
+      }
+    } else if (sourceWorkspace.activeTabId === source.id) {
+      sourceWorkspace.activeTabId = sourceWorkspace.tabIds[Math.min(index, sourceWorkspace.tabIds.length - 1)] as string
+    }
+  }
+
+  if (action.focus === true || state.activeWorkspaceId === null) {
+    workspace.activeTabId = tab.id
+    state.activeWorkspaceId = workspace.id
+    focusPaneInTab(tab, paneId)
+  }
+  state.renumberWorkspaces()
+  if (state.workspaces.has(sourceWorkspace.id)) state.renumberWorkspace(sourceWorkspace.id)
+  state.renumberWorkspace(workspace.id)
+  return done(state, [], { workspaceId: workspace.id, tabId: tab.id, paneId })
 }
 
 function splitExistsAt(node: LayoutNode, path: readonly boolean[]): boolean {

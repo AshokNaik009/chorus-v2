@@ -66,6 +66,8 @@ export class Session {
   private readonly pty: PtyBackend
   private readonly disposables: Array<() => void> = []
   private bytesReadTotal = 0
+  /** Content changes that did not come from the PTY (`pane.clear`); part of `sequence`. */
+  private localEdits = 0
   private exitInfo: SessionExit | null = null
   private paused = false
   private disposed = false
@@ -112,9 +114,19 @@ export class Session {
     return this.exitInfo
   }
 
-  /** Monotonic count of bytes read from the PTY; doubles as the snapshot sequence. */
+  /**
+   * Monotonic content revision: bytes read from the PTY, plus one per local edit such as
+   * a clear, so a client caching by sequence refetches after either.
+   */
   get sequence(): number {
-    return this.bytesReadTotal
+    return this.bytesReadTotal + this.localEdits
+  }
+
+  /** Clear the screen and scrollback (herdr's `pane.clear`); the program is not told. */
+  async clear(): Promise<void> {
+    await this.emulator.clear()
+    this.localEdits += 1
+    this.events.output(this.id, this.sequence)
   }
 
   get isPaused(): boolean {
@@ -133,7 +145,7 @@ export class Session {
       this.paused = true
       this.pty.pause()
     }
-    this.events.output(this.id, this.bytesReadTotal)
+    this.events.output(this.id, this.sequence)
   }
 
   private maybeResume(): void {
@@ -168,7 +180,7 @@ export class Session {
   }
 
   snapshot(buffer: SnapshotBufferSelector = 'active', scrollOffset = 0) {
-    return this.emulator.snapshot(this.bytesReadTotal, buffer, scrollOffset)
+    return this.emulator.snapshot(this.sequence, buffer, scrollOffset)
   }
 
   /** The live screen, for detection. See `PaneEmulator.detectionScreen`. */

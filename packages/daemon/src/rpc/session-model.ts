@@ -34,6 +34,7 @@ import {
   type ActionResult,
   type CopyMotion,
   type PaneDirection,
+  type PaneMoveDestination,
   type SplitDirection,
   type ZoomMode
 } from '@leap-chorus/core'
@@ -259,6 +260,22 @@ export function paneSwap(context: ModelContext, params: Params): MutationResult 
     ...maybe('sourcePaneId', optionalString(params, 'sourcePaneId')),
     ...maybe('targetPaneId', optionalString(params, 'targetPaneId')),
     ...maybe('viewport', optionalViewport(params))
+  })
+}
+
+/**
+ * Move a pane to another tab or workspace. `destination` is `core`'s
+ * `PaneMoveDestination`; herdr's socket (`herdr-api/methods.ts`) validates it and the
+ * unchanged cases before it gets here.
+ */
+export function paneMove(context: ModelContext, params: Params): MutationResult {
+  const destination = params['destination']
+  if (typeof destination !== 'object' || destination === null) throw new RequestError(ErrorCodes.badRequest, '`destination` must be an object')
+  return dispatch(context, {
+    type: 'pane.move',
+    paneId: requireString(params, 'paneId'),
+    destination: destination as PaneMoveDestination,
+    ...maybe('focus', optionalBoolean(params, 'focus'))
   })
 }
 

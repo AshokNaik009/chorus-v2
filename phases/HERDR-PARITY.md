@@ -13,11 +13,11 @@ remote (phase 6) and the mobile layout.
 
 | Surface | Done | In scope | % | Excluded |
 |---|---|---|---|---|
-| Socket API methods | 35 | 100 | 35% | 2 |
-| Subscription events | 18 | 26 | 69% | 0 |
-| CLI leaf commands | 29 | 96 | 30% | 6 |
+| Socket API methods | 53 | 100 | 53% | 2 |
+| Subscription events | 20 | 26 | 77% | 0 |
+| CLI leaf commands | 36 | 96 | 38% | 6 |
 | Config keys | 4 | 205 | 2% | 6 |
-| **All** | **86** | **427** | **20%** | |
+| **All** | **113** | **427** | **26%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
@@ -47,43 +47,43 @@ overlays. Those land with phases 16–18.
 | `integration.install` | — |  |
 | `integration.list` | — |  |
 | `integration.uninstall` | — |  |
-| `layout.apply` | — |  |
-| `layout.export` | — |  |
-| `layout.set_split_ratio` | — |  |
+| `layout.apply` | **done** |  |
+| `layout.export` | **done** |  |
+| `layout.set_split_ratio` | **done** |  |
 | `notification.show` | — |  |
-| `pane.clear` | — |  |
+| `pane.clear` | **done** |  |
 | `pane.clear_agent_authority` | — |  |
 | `pane.close` | **done** |  |
-| `pane.copy_motion` | — |  |
-| `pane.copy_search` | — |  |
+| `pane.copy_motion` | **done** |  |
+| `pane.copy_search` | **done** |  |
 | `pane.current` | **done** |  |
-| `pane.edges` | — |  |
-| `pane.edit_scrollback` | — |  |
+| `pane.edges` | **done** |  |
+| `pane.edit_scrollback` | **done** |  |
 | `pane.focus` | **done** |  |
-| `pane.focus_direction` | — |  |
+| `pane.focus_direction` | **done** |  |
 | `pane.get` | **done** |  |
 | `pane.input.set` | **done** |  |
-| `pane.layout` | — |  |
-| `pane.link.activate` | — |  |
-| `pane.link.resolve` | — |  |
+| `pane.layout` | **done** |  |
+| `pane.link.activate` | **done** |  |
+| `pane.link.resolve` | **done** |  |
 | `pane.list` | **done** |  |
-| `pane.move` | — |  |
-| `pane.neighbor` | — |  |
-| `pane.process_info` | — |  |
+| `pane.move` | **done** |  |
+| `pane.neighbor` | **done** |  |
+| `pane.process_info` | **done** |  |
 | `pane.read` | **done** |  |
 | `pane.release_agent` | — |  |
 | `pane.rename` | **done** |  |
 | `pane.report_agent` | — |  |
 | `pane.report_agent_session` | — |  |
 | `pane.report_metadata` | — |  |
-| `pane.resize` | — |  |
+| `pane.resize` | **done** |  |
 | `pane.scroll` | **done** |  |
-| `pane.selection.read` | — |  |
+| `pane.selection.read` | **done** |  |
 | `pane.send_input` | **done** |  |
 | `pane.send_keys` | **done** |  |
 | `pane.send_text` | **done** |  |
 | `pane.split` | **done** |  |
-| `pane.swap` | — |  |
+| `pane.swap` | **done** |  |
 | `pane.wait_for_output` | **done** |  |
 | `pane.zoom` | **done** |  |
 | `ping` | **done** |  |
@@ -136,14 +136,14 @@ Lifecycle events are derived by diffing successive session snapshots
 
 | Item | Status | Note |
 |---|---|---|
-| `layout_updated` | — |  |
+| `layout_updated` | **done** |  |
 | `pane_agent_detected` | **done** |  |
 | `pane_agent_status_changed` | **done** |  |
 | `pane_closed` | **done** |  |
 | `pane_created` | **done** |  |
 | `pane_exited` | **done** |  |
 | `pane_focused` | **done** |  |
-| `pane_moved` | — |  |
+| `pane_moved` | **done** |  |
 | `pane_output_changed` | — |  |
 | `pane_updated` | **done** |  |
 | `tab_closed` | **done** |  |
@@ -213,18 +213,18 @@ Lifecycle events are derived by diffing successive session snapshots
 | Panes | `pane list` | **done** |  |
 | Panes | `pane current` | **done** |  |
 | Panes | `pane get` | **done** |  |
-| Panes | `pane layout` | — |  |
-| Panes | `pane process-info` | — |  |
-| Panes | `pane neighbor` | — |  |
-| Panes | `pane edges` | — |  |
+| Panes | `pane layout` | **done** |  |
+| Panes | `pane process-info` | **done** |  |
+| Panes | `pane neighbor` | **done** |  |
+| Panes | `pane edges` | **done** |  |
 | Panes | `pane focus` | **done** |  |
-| Panes | `pane resize` | — |  |
+| Panes | `pane resize` | **done** |  |
 | Panes | `pane zoom` | **done** |  |
 | Panes | `pane rename` | **done** |  |
 | Panes | `pane input` | **done** |  |
 | Panes | `pane split` | **done** |  |
-| Panes | `pane swap` | — |  |
-| Panes | `pane move` | — |  |
+| Panes | `pane swap` | **done** |  |
+| Panes | `pane move` | **done** |  |
 | Panes | `pane close` | **done** |  |
 | Panes | `pane read` | **done** |  |
 | Panes | `pane send-text` | **done** |  |

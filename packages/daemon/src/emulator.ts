@@ -225,6 +225,22 @@ export class PaneEmulator {
     })
   }
 
+  /**
+   * Clear the screen and the scrollback, keeping the cursor's row as the new top line:
+   * xterm's `clear()`, which is what herdr's `pane.clear` does through ghostty's
+   * `clear_screen`. Queued behind any output still being parsed, so it clears what the
+   * pane has shown so far rather than racing it.
+   */
+  clear(): Promise<void> {
+    if (this.disposed) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      this.terminal.write('', () => {
+        this.terminal.clear()
+        resolve()
+      })
+    })
+  }
+
   resize(cols: number, rows: number): void {
     if (this.disposed) return
     this.terminal.resize(Math.max(1, Math.floor(cols)), Math.max(1, Math.floor(rows)))

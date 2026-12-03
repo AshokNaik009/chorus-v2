@@ -10,13 +10,21 @@
  * History is bounded at herdr's 512 (`src/api/event_hub.rs` `MAX_EVENTS`). A subscriber
  * that falls further behind than that is told `events_lost`, as herdr tells it.
  *
- * Not derived yet, and named: `layout_updated` (needs `pane.layout`'s geometry),
- * `workspace_reordered` (a `move_block` reads as moves), `workspace_metadata_updated`,
- * `pane_moved`, `pane_output_changed`, and the three `worktree_*` events.
+ * `layout_updated` is sent for every tab whose tree, ratios or zoom changed, and for a
+ * new tab, which is where herdr's mutation sites send it (split, close, resize, swap,
+ * move, zoom, `layout.*`, tab creation). `pane_moved` is a pane that is in a different
+ * tab than before. Both come after the tabs and panes they mention are created, so
+ * their order relative to `tab_closed` / `workspace_closed` differs from herdr's, which
+ * sends the closes first.
+ *
+ * Not derived yet, and named: `workspace_reordered` (a `move_block` reads as moves),
+ * `workspace_metadata_updated`, `pane_output_changed`, and the three `worktree_*` events.
  */
+import { DEFAULT_VIEWPORT } from '@leap-chorus/core'
 import type { PaneInfo, TabInfo, WorkspaceInfo } from './shapes.js'
 import { Snapshot } from './shapes.js'
 import { publicPaneId, publicTabId, publicWorkspaceId } from './ids.js'
+import { layoutKey, layoutSnapshot, type AreaOf } from './layout.js'
 
 export interface EventEnvelope {
   readonly event: string
@@ -28,7 +36,7 @@ function envelope(type: string, data: Record<string, unknown>): EventEnvelope {
 }
 
 /** What changed between two snapshots, as herdr's events, in a stable order. */
-export function deriveEvents(prev: Snapshot, next: Snapshot): EventEnvelope[] {
+export function deriveEvents(prev: Snapshot, next: Snapshot, areaOf: AreaOf = () => DEFAULT_VIEWPORT): EventEnvelope[] {
   const out: EventEnvelope[] = []
   const prevWs = new Map(prev.workspaces().map((w) => [w.workspaceId, w]))
   const nextWs = new Map(next.workspaces().map((w) => [w.workspaceId, w]))
@@ -64,6 +72,20 @@ export function deriveEvents(prev: Snapshot, next: Snapshot): EventEnvelope[] {
       continue
     }
     const info = next.paneInfo(after)
+    const tabAfter = next.tabFor(id)
+    if (tabBefore !== undefined && tabAfter !== undefined && tabBefore.tabId !== tabAfter.tabId) {
+      const createdWorkspace = prevWs.has(tabAfter.workspaceId) ? undefined : next.workspace(tabAfter.workspaceId)
+      out.push(envelope('pane_moved', {
+        previous_pane_id: publicPaneId(tabBefore.workspaceId, id),
+        previous_workspace_id: publicWorkspaceId(tabBefore.workspaceId),
+        previous_tab_id: publicTabId(tabBefore.workspaceId, tabBefore.tabId),
+        pane: info,
+        ...(createdWorkspace === undefined ? {} : { created_workspace: next.workspaceInfo(createdWorkspace) }),
+        ...(prevTabs.has(tabAfter.tabId) ? {} : { created_tab: next.tabInfo(tabAfter) }),
+        ...(nextWs.has(tabBefore.workspaceId) ? {} : { closed_workspace_id: publicWorkspaceId(tabBefore.workspaceId) }),
+        ...(next.tab(tabBefore.tabId) === undefined ? { closed_tab_id: publicTabId(tabBefore.workspaceId, tabBefore.tabId) } : {})
+      }))
+    }
     if (!before.exited && after.exited) out.push(envelope('pane_exited', { pane_id: info.pane_id, workspace_id: info.workspace_id }))
     if ((before.agent ?? null) === null && (after.agent ?? null) !== null) {
       out.push(envelope('pane_agent_detected', { pane_id: info.pane_id, workspace_id: info.workspace_id, agent: after.agent ?? null }))
@@ -84,6 +106,12 @@ export function deriveEvents(prev: Snapshot, next: Snapshot): EventEnvelope[] {
       const info = next.paneInfo(pane)
       out.push(envelope('pane_focused', { pane_id: info.pane_id, workspace_id: info.workspace_id }))
     }
+  }
+
+  // ---- layouts changed (new tabs included)
+  const prevLayouts = new Map(prev.state.tabs.map((t) => [t.tabId, layoutKey(t)]))
+  for (const tab of next.state.tabs) {
+    if (prevLayouts.get(tab.tabId) !== layoutKey(tab)) out.push(envelope('layout_updated', { layout: layoutSnapshot(tab, areaOf(tab)) }))
   }
 
   // ---- tabs changed or gone
@@ -183,11 +211,11 @@ export class EventHub {
   }
 
   /** Feed the latest snapshot; emits what changed since the last one. */
-  observe(snapshot: Snapshot): void {
+  observe(snapshot: Snapshot, areaOf?: AreaOf): void {
     const prev = this.last
     this.last = snapshot
     if (prev === null) return
-    for (const event of deriveEvents(prev, snapshot)) this.push(event)
+    for (const event of deriveEvents(prev, snapshot, areaOf)) this.push(event)
   }
 
   push(event: EventEnvelope): void {
