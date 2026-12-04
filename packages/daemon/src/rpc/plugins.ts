@@ -327,6 +327,7 @@ function launchEnv(
   targetPaneId: string | undefined
 ): Record<string, string> {
   const snapshot = context.runtime.snapshot()
+  const ids = context.runtime.publicIds
   const paneId = targetPaneId ?? snapshot.focusedPaneId
   const pane = snapshot.panes.find((candidate) => candidate.paneId === paneId)
   const tab = snapshot.tabs.find((candidate) => candidate.focusedPaneId === paneId)
@@ -341,19 +342,20 @@ function launchEnv(
     HERDR_PLUGIN_ENTRYPOINT_ID: entry.id,
     HERDR_BIN_PATH: context.plugins.shimPath,
     HERDR_PLUGIN_CONTEXT_JSON: JSON.stringify({
-      workspace_id: workspace?.workspaceId ?? null,
+      workspace_id: workspace === undefined ? null : ids.workspace(workspace.workspaceId),
       workspace_label: workspace?.label ?? null,
       workspace_cwd: workspace?.cwd ?? null,
-      tab_id: tab?.tabId ?? null,
+      tab_id: tab === undefined ? null : ids.tab(tab.workspaceId, tab.tabId),
       tab_label: tab?.label ?? null,
-      focused_pane_id: pane?.paneId ?? null,
+      focused_pane_id: pane === undefined || tab === undefined ? null : ids.pane(tab.workspaceId, pane.paneId),
       focused_pane_cwd: pane?.cwd ?? null,
       focused_pane_agent: pane?.agent ?? null,
       focused_pane_status: pane?.agentStatus ?? null,
       invocation_source: 'leap-chorus'
     })
   }
-  if (workspace !== undefined) env['HERDR_WORKSPACE_ID'] = workspace.workspaceId
-  if (pane !== undefined) env['HERDR_PANE_ID'] = pane.paneId
+  // herdr's public forms (`w1`, `w1:p3`), which the `herdr` shim hands to herdr's socket.
+  if (workspace !== undefined) env['HERDR_WORKSPACE_ID'] = ids.workspace(workspace.workspaceId)
+  if (pane !== undefined && tab !== undefined) env['HERDR_PANE_ID'] = ids.pane(tab.workspaceId, pane.paneId)
   return env
 }

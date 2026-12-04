@@ -411,7 +411,9 @@ describe('what a plugin learns about the host', () => {
     const env = await herdrEnv()
     const context = JSON.parse(env['HERDR_PLUGIN_CONTEXT_JSON'] ?? '{}') as Record<string, unknown>
     expect(context['invocation_source']).toBe('leap-chorus')
-    expect(context['focused_pane_id']).toBe((await state()).focusedPaneId)
+    // herdr's public form (`w1:p1`), which the shim hands to herdr's socket.
+    expect(context['focused_pane_id']).toMatch(/^w[1-9A-Z0]+:p[1-9A-Z0]+$/u)
+    expect(env['HERDR_PANE_ID']).toBe(context['focused_pane_id'])
     expect(typeof context['focused_pane_cwd']).toBe('string')
   })
 })

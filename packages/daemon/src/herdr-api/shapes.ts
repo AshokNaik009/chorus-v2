@@ -13,7 +13,7 @@ import type {
   WireLayoutNode,
   WorkspaceRecord
 } from '@leap-chorus/protocol'
-import { publicPaneId, publicTabId, publicWorkspaceId } from './ids.js'
+import { publicPaneId, publicTabId, publicTabNumber, publicWorkspaceId } from './ids.js'
 import type { AgentBook, AgentSessionInfo, WorktreeMembership } from './agents.js'
 
 export type AgentStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown'
@@ -132,7 +132,8 @@ export class Snapshot {
     return {
       tab_id: publicTabId(tab.workspaceId, tab.tabId),
       workspace_id: publicWorkspaceId(tab.workspaceId),
-      number: (workspace?.tabIds.indexOf(tab.tabId) ?? -1) + 1,
+      // herdr's public tab number (`tab.number`); the label falls back to the position.
+      number: publicTabNumber(tab.workspaceId, tab.tabId) ?? (workspace?.tabIds.indexOf(tab.tabId) ?? -1) + 1,
       label: tab.label ?? String((workspace?.tabIds.indexOf(tab.tabId) ?? -1) + 1),
       focused: this.activeTabId() === tab.tabId,
       pane_count: panes.length,

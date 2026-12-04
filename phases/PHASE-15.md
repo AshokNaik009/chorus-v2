@@ -17,11 +17,9 @@ wire**:
 
 Both call the same model functions (`rpc/session-model.ts`), so there is one session.
 
-- **Public ids.** `w<ws>`, `w<ws>:t<tab>`, `w<ws>:p<pane>`: herdr's shape over our
-  global ids, mapped back by the part after the colon. Bare ids and 1-based workspace
-  positions are accepted, as herdr accepts them. Live daemons use random ids, so a pane
-  reads `w-0822e461eb:p-acbd364b6f`; valid and opaque, but longer than herdr's `w1:p1`.
-  Shortening is a follow-up (per-workspace numbering, as herdr does).
+- **Public ids.** `w1`, `w1:t1`, `w1:p1`: herdr's short ids and herdr's numbering,
+  kept beside our internal ids (`herdr-api/ids.ts`, seventh slice). Our bare internal
+  ids and the long `w-…:p-…` form earlier slices printed are still accepted.
 - **Result tags** follow herdr's handlers (`src/app/api/*.rs`), not the method name:
   `workspace.focus` → `workspace_info`, `tab.move` → `tab_list`, `pane.close` → `ok`.
 - **Errors** strip our `leap_chorus_` prefix (`pane_not_found`), unknown methods answer
@@ -182,9 +180,9 @@ Divergences, named:
 - `pane.edit_scrollback` opens a zoomed split, not an overlay pane (phase 17).
 - `pane_moved` / `layout_updated` come after the creates and before the closes of the
   same change; herdr sends the closes first.
-- `pane move` keeps the pane's id; the public id changes with the workspace part only,
-  and the old public id still resolves (the part after the colon), which is herdr's
-  alias behaviour for free.
+- ~~`pane move` keeps the pane's id; the public id changes with the workspace part
+  only.~~ Superseded by the seventh slice: a moved pane gets the next number in the
+  new workspace, and its old id is an alias, as in herdr.
 
 Not touched: `pane.zoom` still answers our earlier `{zoom: {pane_id, zoomed}}`, not
 herdr's `PaneZoomResult` with `layout`; fixed in the fourth slice.
@@ -586,4 +584,114 @@ Score after this slice: methods 100/100, events 25/26, CLI 96/96, config 5/205
    done (fifth slice).
 5. ~~The CLI rows for each, `api schema` / `api snapshot`, `status`, `completion`~~:
    done (sixth slice).
-6. Short public ids; plugins' `HERDR_PANE_ID` in the public form.
+6. ~~Short public ids; plugins' `HERDR_PANE_ID` in the public form~~: done (seventh
+   slice).
+
+## Done (seventh slice): short public ids
+
+Public ids are now herdr's: `w1`, `w1:t1`, `w1:p1`, where they used to read
+`w-0822e461eb:p-acbd364b6f`. Our internal ids are unchanged. `herdr-api/ids.ts` keeps
+herdr's numbers beside them in a `PublicIds` registry owned by `SessionRuntime`.
+
+How the numbers are allocated, from herdr's `src/workspace.rs`, `src/app/ids.rs`,
+`src/app/api/panes.rs` and `src/persist/restore.rs`:
+- **Workspaces** come from one process-wide counter (`NEXT_WORKSPACE_ID`), so a closed
+  workspace's number is not reused while the daemon runs. On restart the counter
+  starts above the highest restored number (`reserve_workspace_ids`), which means the
+  number of a workspace that was closed earlier can be handed out again. herdr does
+  the same.
+- **Tabs and panes** are numbered per workspace, each from its own counter starting at
+  1 (`next_public_tab_number`, `next_public_pane_number`). Closed numbers are never
+  reused. Moving a tab or pane within its workspace keeps its number. `TabInfo.number`
+  is now the tab's public number, as in herdr. The default tab label is still its
+  position.
+- **Cross-workspace pane moves.** The moved pane takes the next number in the
+  destination workspace. Its old public id keeps resolving to it until it closes
+  (`public_pane_id_aliases`), even if the old workspace has closed. `pane_moved`'s
+  `previous_pane_id` is the old id.
+- **Encoding** is herdr's `encode_public_number`: bijective base 32 over
+  `123456789ABCDEFGHJKMNPQRSTVWXYZ0`.
+- **Restart.** The session file gains `herdrIds`: each live workspace's number, both
+  of its counters, and its tab and pane numbers, matching herdr's `WorkspaceSnapshot`
+  fields. Restore applies herdr's rule: each counter starts past both the saved value
+  and every number in use. A session file written before this change is numbered from
+  scratch, in display order.
+- **Input**, as herdr's `parse_*_id`: the public form; a workspace position (`1`,
+  `w_1`); a tab position within its workspace (`w1:2`) or legacy `t_1_2`; a pane's
+  `w1-3`; aliases. Ours, kept: the bare internal id (`p-acbd364b6f`) and the long form
+  (`w-…:p-…`).
+- **Everywhere ids leave the daemon**: every shape, event, layout, worktree, agent,
+  session-snapshot and plugin result goes through `publicWorkspaceId` / `publicTabId` /
+  `publicPaneId`. The herdr server binds its runtime's registry for these on start.
+  Pane env `HERDR_WORKSPACE_ID` / `HERDR_TAB_ID` / `HERDR_PANE_ID` is filled in at
+  spawn, as herdr's is. Legacy plugins' `HERDR_WORKSPACE_ID` / `HERDR_PANE_ID` and their
+  `HERDR_PLUGIN_CONTEXT_JSON` ids (`rpc/plugins.ts`) now use the public form, since the
+  shim sends them to herdr's socket first.
+
+Verified on a scratch daemon (`herdr server` in the foreground, temp HOME and data
+root):
+- Two `workspace create`s gave `w1` / `w1:t1` / `w1:p1` and `w2` / `w2:t1` / `w2:p1`.
+- `pane split` ×2 gave `w1:p2` and `w1:p3`. After closing `w1:p2`, the next split was
+  `w1:p4`, so the closed number was not reused. `tab create` gave `w1:t2` with root
+  `w1:p5`.
+- A pane ran `echo $HERDR_WORKSPACE_ID,$HERDR_TAB_ID,$HERDR_PANE_ID` and printed
+  `w1,w1:t2,w1:p5`.
+- `pane move w1:p4 --tab w2:t1` returned `previous_pane_id: w1:p4` and the pane as
+  `w2:p2`. `pane get w1:p4` (the alias) resolved to `w2:p2`. Moving the pane back with
+  `--new-tab --workspace w1` made it `w1:p6` in a new `w1:t3`, and `w2:p2` still
+  resolved to it.
+- `w1-3`, `w1:2`, `t_1_2`, `w_2` and `2` resolved. The long and bare internal forms
+  resolved to `w1:p1` / `w1:t2` / `w2`. `w9:p1` gave `pane_not_found`.
+- An `events.subscribe` stream showed `pane_created` / `pane_closed` as `w2:p3` and a
+  `pane_moved` from `w1:p7` to `w2:p4`.
+- **Restart.** Created `w3` and closed it, then ran `server stop` and `server` again.
+  Every pane and tab id was unchanged (`w1:p1 w1:p3 w1:p5 w1:p6 w2:p1`; tabs
+  `w1:t1..t3`, `w2:t1`). The next split was `w1:p7` and the next tab `w1:t4`. The next
+  workspace was `w3`: the closed number came back after the restart, as in herdr. A
+  pane's env after the restart read `w1,w1:t1,w1:p1`.
+
+Divergences, named:
+- **Numbering is lazy.** The registry assigns numbers when an id is first read: by
+  pane env at spawn, which covers every pane in a daemon with the herdr socket, or by a
+  herdr-socket request or event. A tab or workspace created and closed again with
+  nothing reading its id in between does not use up a number. herdr assigns one at
+  creation. No caller can observe this, because no caller ever saw the skipped id.
+- Panes that arrive together are numbered in layout order, not creation order. This
+  only matters for a workspace restored from a session file older than this change.
+- Aliases from cross-workspace moves are not persisted (herdr's are not either; they
+  are app state, not snapshot).
+- The legacy `leap-chorus pane list --herdr-json` (the shim's fallback table) still
+  prints our internal ids. Our own protocol is unchanged, and the TUI never shows
+  public ids.
+
+Two existing tests changed because the behaviour changed on purpose:
+- `pane-cli.test.ts`'s list helper assumed a public id ends in our internal id. It now
+  compares public ids and maps `pane open`'s printed id through `pane get`.
+- `plugins.test.ts` expected our internal pane id in `HERDR_PLUGIN_CONTEXT_JSON`. It
+  now expects the public form and checks that it equals `HERDR_PANE_ID`.
+
+Score after this slice: unchanged, methods 100/100, events 25/26, CLI 96/96, config
+5/205 (226/427). Ids are not a scored row.
+
+## Phase 15 complete
+
+All six items are done. herdr's socket answers every in-scope method in herdr's
+schema with herdr's result tags, errors and ids. Every herdr CLI leaf command exists,
+with herdr's output. Panes and plugins get herdr's environment. Final score: methods
+100/100, events 25/26, CLI 96/96, config 5/205 (all 226/427, from 60/427 at the end
+of phase 14; config is phase 16's measure).
+
+Divergences still open, and the phase that owns each:
+
+| Divergence | Owner |
+|---|---|
+| `command.invoke` (no custom commands); config keys (`worktrees.directory`, `[ui.toast]`, `ui.window_title` restore); 200 unported config keys | phase 16 (config, keymap) |
+| Popups, overlay and zoomed placements open as a zoomed split; `pane.edit_scrollback` opens in a split; product announcement and release notes give "nothing current"; worktree dialogs; toast surface for `notification.show` | phase 17 (popups, copy mode, dialogs) |
+| `AgentInfo.name` null and `state_labels` empty; `agent.start` and detection for 3 of 24 agents; 15 of 17 integration targets refused; no remote manifest feed (`update-agent-manifests`, manifests' remote fields); agent book (names, metadata, tokens, worktree membership) not persisted, agents not resumed | phase 18 (agents) |
+| Plugin `[[events]]`, `[[startup]]`, `[[link_handlers]]` (so `pane.link.activate` is always `handled: false`), pane `width`/`height`, action `contexts`, `build`, plugin enablement, offline `plugin link`, herdr's install preview text | phase 20 (plugins v1) |
+| `pane_output_changed` is never sent (herdr declares it and never emits it either) | none needed |
+| Remote: `--remote`/`--machine`, `remote_host_bridge`, `endpoint_capabilities`; live handoff (`--handoff`); Windows (`server.allow_unelevated_clients`) | excluded (PHASE-14 decision 1; remote is phase 6) |
+| Accepted as ours, no owner: rects without pane chrome; per-row `copy_search` and link matching, string-offset columns, links from text rather than OSC 8; `core`'s copy motions; `process_info` from `ps`; event order (moves and layout before closes); `pane.read` `recent_unwrapped` = `recent` and `format: ansi` → plain; `send_input` unbracketed; agent foreground verdict from the detection poll, one held hook report per pane, title/display_agent fallbacks; worktree remove does not stop panes first; completion scripts not byte-identical; `status.binary` is the client script; no self-update or preview channel; sessions under the data root with per-session plugin registries; direct attach is not herdr's wire (no single-controller enforcement, resize during attach, full frames only, scroll/mouse refused); `plugin install` also takes a local path; lazy public-id numbering (above) | none; recorded here |
+
+Not run against real upstream services: `plugin update` against GitHub, and
+`agent attach` on a live agent (only its error path was exercised).

@@ -15,6 +15,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { createFrameDecoder, encodeFrame } from '@leap-chorus/protocol'
 import { RequestError } from '../rpc/params.js'
 import { METHODS, type HerdrContext, type HerdrHost } from './methods.js'
+import { bindPublicIds } from './ids.js'
 import { AgentBook } from './agents.js'
 import { bookEvents, EventHub } from './events.js'
 import { areaOf } from './layout.js'
@@ -41,6 +42,8 @@ export class HerdrApiServer {
       emit: (event) => this.hub.push(event),
       events: this.hub
     }
+    // Public ids (`w1:p3`) are this session's numbers; see `ids.ts`.
+    bindPublicIds(host.model.runtime.publicIds)
     this.streams = new Streams(this.context, this.hub)
     // The baseline the first change is compared with.
     this.agents.observe(host.model.runtime.snapshot())

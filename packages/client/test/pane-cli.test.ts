@@ -55,10 +55,15 @@ interface ListedPane {
 async function list(tui: TuiHarness): Promise<ListedPane[]> {
   const { stdout, code } = await cli(tui, 'pane', 'list')
   expect(code).toBe(0)
-  // herdr's shape since PHASE-14 decision 2: `{result:{panes:[{pane_id: "w1:p7", …}]}}`.
-  // `pane open` prints our own id (`p7`), so the helper keeps the part after the colon.
+  // herdr's shape since PHASE-14 decision 2: `{result:{panes:[{pane_id: "w1:p2", …}]}}`.
   const panes = (JSON.parse(stdout) as { result: { panes: { pane_id: string; focused: boolean; cwd: string | null }[] } }).result.panes
-  return panes.map((pane) => ({ paneId: pane.pane_id.split(':').pop() as string, focused: pane.focused, exited: false, cwd: pane.cwd ?? '' }))
+  return panes.map((pane) => ({ paneId: pane.pane_id, focused: pane.focused, exited: false, cwd: pane.cwd ?? '' }))
+}
+
+/** `pane open` prints our own id; herdr's numbered public id (`w1:p2`) is a lookup away. */
+async function publicId(tui: TuiHarness, id: string): Promise<string> {
+  const { stdout } = await cli(tui, 'pane', 'get', id)
+  return (JSON.parse(stdout) as { result: { pane: { pane_id: string } } }).result.pane.pane_id
 }
 
 describe('leap-chorus pane', () => {
@@ -74,10 +79,10 @@ describe('leap-chorus pane', () => {
     const tui = await start()
     const { stdout, code } = await cli(tui, 'pane', 'open', '--right')
     expect(code).toBe(0)
-    const created = stdout.trim()
-    expect(created).toBeTruthy()
+    expect(stdout.trim()).toBeTruthy()
 
     await tui.waitForText('2 panes')
+    const created = await publicId(tui, stdout.trim())
     const panes = await list(tui)
     expect(panes).toHaveLength(2)
     expect(panes.map((pane) => pane.paneId)).toContain(created)

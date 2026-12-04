@@ -48,6 +48,7 @@ import { AgentDetector, type HookReport, type PaneDetectionInput } from '@leap-c
 import { writeFileDurable } from './durable.js'
 import type { SessionManager } from './sessions.js'
 import { CLAUDE_MODS, type ClaudeMods } from './integration/claude-mods.js'
+import { PublicIds } from './herdr-api/ids.js'
 
 /** Size a pane's PTY is created at, before a client tells us its real geometry. */
 export const INITIAL_PANE_COLS = 80
@@ -122,11 +123,14 @@ export class SessionRuntime {
   private readonly hookReports = new Map<string, HookReport>()
   /** Repairs the last restore had to make, surfaced once so a client can show them. */
   readonly restoreRepairs: readonly string[]
+  /** herdr's public numbers (`w1:p3`) for this session, kept in the session file. */
+  readonly publicIds: PublicIds
 
-  private constructor(options: RuntimeOptions, state: AppState, repairs: readonly string[]) {
+  private constructor(options: RuntimeOptions, state: AppState, repairs: readonly string[], persistedIds?: unknown) {
     this.options = options
     this.sessions = options.sessions
     this.state = state
+    this.publicIds = new PublicIds(() => this.state, persistedIds)
     this.restoreRepairs = repairs
     this.detector = options.detector ?? new AgentDetector()
     this.startDetectionPoll()
@@ -163,7 +167,8 @@ export class SessionRuntime {
     if (document === null) return new SessionRuntime(options, new AppState(base), [])
 
     const restored = restoreState(document, base, { bootstrapWhenEmpty: false })
-    const runtime = new SessionRuntime(options, restored.state, restored.repairs)
+    const persistedIds = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['herdrIds'] : undefined
+    const runtime = new SessionRuntime(options, restored.state, restored.repairs, persistedIds)
     for (const pane of restored.panes) {
       const record = restored.state.panes.get(pane.paneId)
       if (record) runtime.spawnFor(record)
@@ -262,7 +267,9 @@ export class SessionRuntime {
    * Applied after the pane's own `env`, the reverse of `paneEnv`: herdr documents its
    * managed variables as authoritative over caller-provided env, and a pane that
    * claimed another pane's `HERDR_PANE_ID` would misroute every report it sends.
-   * Ids are the public forms (`w1:p7`) that the herdr socket accepts.
+   * Ids are herdr's public forms (`w1`, `w1:t1`, `w1:p3`; `herdr-api/ids.ts`), fixed
+   * at spawn as herdr's are: a pane moved to another workspace keeps the old ones,
+   * which go on resolving to it.
    */
   private herdrEnv(pane: Pane): Record<string, string> {
     if (this.options.herdrSocketPath === undefined) return {}
@@ -272,9 +279,9 @@ export class SessionRuntime {
       HERDR_ENV: '1',
       HERDR_SOCKET_PATH: this.options.herdrSocketPath,
       ...(this.options.herdrBinPath === undefined ? {} : { HERDR_BIN_PATH: this.options.herdrBinPath }),
-      ...(workspaceId === undefined ? {} : { HERDR_WORKSPACE_ID: workspaceId }),
-      ...(workspaceId === undefined || tab === undefined ? {} : { HERDR_TAB_ID: `${workspaceId}:${tab.id}` }),
-      ...(workspaceId === undefined ? {} : { HERDR_PANE_ID: `${workspaceId}:${pane.id}` })
+      ...(workspaceId === undefined ? {} : { HERDR_WORKSPACE_ID: this.publicIds.workspace(workspaceId) }),
+      ...(workspaceId === undefined || tab === undefined ? {} : { HERDR_TAB_ID: this.publicIds.tab(workspaceId, tab.id) }),
+      ...(workspaceId === undefined ? {} : { HERDR_PANE_ID: this.publicIds.pane(workspaceId, pane.id) })
     }
   }
 
@@ -630,7 +637,8 @@ export class SessionRuntime {
     const path = this.options.sessionPath
     if (path === undefined) return
     try {
-      const body = `${JSON.stringify(serializeState(this.state), null, 2)}\n`
+      // herdr keeps its public numbers in the snapshot; ours ride beside the model's.
+      const body = `${JSON.stringify({ ...serializeState(this.state), herdrIds: this.publicIds.serialize() }, null, 2)}\n`
       // Sibling, fsync, rename, fsync the directory. The first three were already here;
       // the fsyncs are what stop a power loss from publishing an empty inode where the
       // session file was — atomic for readers is not the same as durable. See
