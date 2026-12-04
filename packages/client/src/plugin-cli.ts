@@ -161,7 +161,7 @@ async function installCommand(store: PluginStore, rest: readonly string[]): Prom
     onProgress: (line) => process.stderr.write(`${line}\n`),
     confirm: async (preview) => {
       process.stdout.write(renderPreview(preview))
-      return yes ? true : await confirm('Install this plugin?')
+      return yes ? true : await confirmPrompt('Install this plugin?')
     }
   })
 
@@ -170,12 +170,9 @@ async function installCommand(store: PluginStore, rest: readonly string[]): Prom
     return 1
   }
   const plugin = outcome.plugin
-  process.stdout.write(
-    `${outcome.replaced ? 'Replaced' : 'Installed'} ${plugin.id} ${plugin.version} from ${sourceLabel(source)}\n` +
-      `  pinned  ${plugin.pin.contentHash} (commit ${plugin.pin.commit.slice(0, 12)})\n` +
-      `  files   ${plugin.root}\n` +
-      `  config  ${plugin.configDir}\n`
-  )
+  // herdr's two lines (`install_github_plugin`); the pin and files are in
+  // `plugin list --json` and `plugin verify`.
+  process.stdout.write(`Installed ${plugin.id} from ${sourceLabel(source)}.\nConfig: ${plugin.configDir}\n`)
   return 0
 }
 
@@ -225,7 +222,7 @@ export function renderPreview(preview: InstallPreview): string {
   return `${lines.join('\n')}\n`
 }
 
-function confirm(question: string): Promise<boolean> {
+export function confirmPrompt(question: string): Promise<boolean> {
   const rl = createInterface({ input: process.stdin, output: process.stdout })
   return new Promise<boolean>((resolve) => {
     rl.question(`${question} [y/N] `, (answer) => {

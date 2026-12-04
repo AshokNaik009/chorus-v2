@@ -15,6 +15,7 @@ import { connect } from 'node:net'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { herdrSocketPath, resolveDaemonPaths } from '@leap-chorus/daemon'
+import * as local from './herdr-cli-local.js'
 
 type FlagKind = 'string' | 'number' | 'bool' | 'env' | 'list' | 'map' | 'pane' | 'workspace' | 'tab'
 interface Flag {
@@ -72,6 +73,24 @@ export interface HerdrCommand {
   readonly output?: 'json' | 'quiet' | 'read'
   /** A command whose CLI does more than one request (`agent start`, `agent explain`). */
   readonly run?: (request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>) => Promise<{ response: unknown; text?: string }>
+  /**
+   * A command herdr runs without a request table entry (`status`, `api schema`,
+   * `session list`, `terminal attach`, ...): it gets the words after its path and does
+   * the whole job. `flags` / `positionals` then only describe it for `completion`. A null
+   * answer means the words are our older verb of the same name (`plugin list <id>`), and
+   * the caller runs that instead.
+   */
+  readonly local?: (args: readonly string[], context: HerdrCliContext) => Promise<number | null>
+}
+
+/** What a `local` command gets besides its words. */
+export interface HerdrCliContext {
+  readonly env: NodeJS.ProcessEnv
+  readonly dataRoot: string | undefined
+  /** The herdr socket this invocation talks to. */
+  readonly socket: string
+  /** Launch the TUI against a data root (`session attach`); absent where there is no TUI. */
+  readonly launch?: (dataRoot: string) => Promise<number>
 }
 
 export interface HerdrRequest { id: string; method: string; params: Record<string, unknown> }
@@ -188,9 +207,9 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
   { path: ['tab', 'close'], method: 'tab.close', positionals: [{ param: 'tab_id', kind: 'tab' }] },
 
   // ---- panes
-  { path: ['pane', 'list'], method: 'pane.list', flags: { '--workspace': { param: 'workspace_id', kind: 'workspace' } } },
-  { path: ['pane', 'current'], method: 'pane.current', paneTarget: { param: 'caller_pane_id', defaultCaller: true } },
-  { path: ['pane', 'get'], method: 'pane.get', positionals: [{ param: 'pane_id', kind: 'pane' }] },
+  { path: ['pane', 'list'], method: 'pane.list', id: 'cli:pane:list', flags: { '--workspace': { param: 'workspace_id', kind: 'workspace' } } },
+  { path: ['pane', 'current'], method: 'pane.current', id: 'cli:pane:current', paneTarget: { param: 'caller_pane_id', defaultCaller: true } },
+  { path: ['pane', 'get'], method: 'pane.get', id: 'cli:pane:get', positionals: [{ param: 'pane_id', kind: 'pane' }] },
   {
     // herdr's `pane focus` is `--direction` only (`pane.focus_direction`); a positional
     // pane id without one is ours, kept for scripts written against the first slice.
@@ -263,7 +282,7 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
       return { pane_id: rest['pane_id'], destination, focus: rest['focus'] }
     }
   },
-  { path: ['pane', 'close'], method: 'pane.close', positionals: [{ param: 'pane_id', kind: 'pane' }] },
+  { path: ['pane', 'close'], method: 'pane.close', id: 'cli:pane:close', positionals: [{ param: 'pane_id', kind: 'pane' }] },
   {
     path: ['pane', 'zoom'], method: 'pane.zoom', id: 'cli:pane:zoom',
     positionals: [{ param: 'pane_id', kind: 'pane', optional: true }], paneTarget: { param: 'pane_id' },
@@ -297,7 +316,7 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     defaults: { focus: false, right_click: 'herdr' }
   },
   {
-    path: ['pane', 'read'], method: 'pane.read', id: 'cli:pane:read',
+    path: ['pane', 'read'], method: 'pane.read', id: 'cli:pane:read', output: 'read',
     positionals: [{ param: 'pane_id', kind: 'pane' }],
     flags: {
       '--source': { param: 'source', kind: 'string', choices: ['visible', 'recent', 'recent-unwrapped', 'detection'], map: kebabToSnake },
@@ -308,10 +327,11 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     },
     defaults: { source: 'recent', format: 'text', strip_ansi: true }
   },
-  { path: ['pane', 'send-text'], method: 'pane.send_text', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'text', kind: 'text' }] },
-  { path: ['pane', 'send-keys'], method: 'pane.send_keys', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'keys', kind: 'keys' }] },
+  // herdr's `Output::Quiet`: nothing on success.
+  { path: ['pane', 'send-text'], method: 'pane.send_text', output: 'quiet', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'text', kind: 'text' }] },
+  { path: ['pane', 'send-keys'], method: 'pane.send_keys', output: 'quiet', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'keys', kind: 'keys' }] },
   {
-    path: ['pane', 'run'], method: 'pane.send_input', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'text', kind: 'text' }],
+    path: ['pane', 'run'], method: 'pane.send_input', output: 'quiet', positionals: [{ param: 'pane_id', kind: 'pane' }, { param: 'text', kind: 'text' }],
     defaults: { keys: ['Enter'] }
   },
 
@@ -579,7 +599,9 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     finish: (params) => {
       const path = String(params['path'])
       return { ...params, path: isAbsolute(path) ? path : join(process.cwd(), path) }
-    }
+    },
+    // herdr's offline link: with no server, write the registry here.
+    local: (args, context) => local.pluginLink(args, context)
   },
   { path: ['plugin', 'unlink'], method: 'plugin.unlink', id: 'cli:plugin', positionals: [{ param: 'plugin_id', kind: 'string' }] },
   { path: ['plugin', 'enable'], method: 'plugin.enable', id: 'cli:plugin', positionals: [{ param: 'plugin_id', kind: 'string' }] },
@@ -590,7 +612,86 @@ export const HERDR_COMMANDS: readonly HerdrCommand[] = [
     flags: { '--plugin': { param: 'plugin_id', kind: 'string' }, '--limit': { param: 'limit', kind: 'number' } }
   },
   { path: ['plugin', 'pane', 'focus'], method: 'plugin.pane.focus', id: 'cli:plugin', positionals: [{ param: 'pane_id', kind: 'string' }] },
-  { path: ['plugin', 'pane', 'close'], method: 'plugin.pane.close', id: 'cli:plugin', positionals: [{ param: 'pane_id', kind: 'string' }] }
+  { path: ['plugin', 'pane', 'close'], method: 'plugin.pane.close', id: 'cli:plugin', positionals: [{ param: 'pane_id', kind: 'string' }] },
+  // herdr's rows for these three. Each falls back to our older verb of the same name
+  // (`plugin-cli.ts`) when the words are that verb's, and `plugin list` reads the
+  // registry itself when no server answers, as herdr's does.
+  {
+    path: ['plugin', 'list'], method: 'plugin.list', id: 'cli:plugin',
+    flags: { '--plugin': { param: 'plugin_id', kind: 'string' }, '--json': { param: '__json', kind: 'bool', value: true } },
+    local: local.pluginList
+  },
+  {
+    path: ['plugin', 'action', 'invoke'], method: 'plugin.action.invoke', id: 'cli:plugin',
+    positionals: [{ param: 'action_id', kind: 'string' }], flags: { '--plugin': { param: 'plugin_id', kind: 'string' } },
+    local: local.pluginActionInvoke
+  },
+  {
+    path: ['plugin', 'pane', 'open'], method: 'plugin.pane.open', id: 'cli:plugin',
+    flags: {
+      '--plugin': { param: 'plugin_id', kind: 'string' },
+      '--entrypoint': { param: 'entrypoint', kind: 'string' },
+      '--placement': { param: 'placement', kind: 'string', choices: ['overlay', 'split', 'tab', 'zoomed'] },
+      '--workspace': { param: 'workspace_id', kind: 'string' },
+      '--target-pane': { param: 'target_pane_id', kind: 'string' },
+      '--direction': { param: 'direction', kind: 'string', choices: ['right', 'down'] },
+      '--cwd': { param: 'cwd', kind: 'string' },
+      '--env': { param: 'env', kind: 'env' },
+      ...FOCUS_FLAGS
+    },
+    local: local.pluginPaneOpen
+  },
+  // Local: herdr's `src/cli/plugin.rs` does these without a socket method.
+  {
+    path: ['plugin', 'install'], method: '', positionals: [{ param: 'source', kind: 'string' }],
+    flags: { '--ref': { param: 'ref', kind: 'string' }, '--yes': { param: 'yes', kind: 'bool' } }, local: local.pluginInstall
+  },
+  { path: ['plugin', 'update'], method: '', positionals: [{ param: 'plugins', kind: 'keys', optional: true }], flags: { '--yes': { param: 'yes', kind: 'bool' } }, local: local.pluginUpdate },
+  { path: ['plugin', 'uninstall'], method: '', positionals: [{ param: 'plugin', kind: 'string' }], local: local.pluginUninstall },
+  { path: ['plugin', 'config-dir'], method: '', positionals: [{ param: 'plugin_id', kind: 'string' }], local: local.pluginConfigDir },
+
+  // ---- launch and status (herdr's `src/cli/{status,api,completion}.rs`, `src/cli.rs`)
+  { path: ['status'], method: '', flags: { '--json': { param: 'json', kind: 'bool' } }, local: (args, context) => local.status('full', args, context) },
+  { path: ['status', 'server'], method: '', flags: { '--json': { param: 'json', kind: 'bool' } }, local: (args, context) => local.status('server', args, context) },
+  { path: ['status', 'client'], method: '', flags: { '--json': { param: 'json', kind: 'bool' } }, local: (args, context) => local.status('client', args, context) },
+  { path: ['api'], method: '', local: local.apiGroup },
+  { path: ['api', 'schema'], method: '', flags: { '--json': { param: 'json', kind: 'bool' }, '--output': { param: 'output', kind: 'string' } }, local: local.apiSchema },
+  { path: ['api', 'snapshot'], method: 'session.snapshot', id: 'cli:api:snapshot' },
+  { path: ['completion'], method: '', positionals: [{ param: 'shell', kind: 'string' }], local: local.completion },
+  { path: ['completions'], method: '', positionals: [{ param: 'shell', kind: 'string' }], local: local.completion },
+  { path: ['channel'], method: '', local: local.channelGroup },
+  { path: ['channel', 'show'], method: '', local: local.channelShow },
+  { path: ['channel', 'set'], method: '', positionals: [{ param: 'channel', kind: 'string' }], local: local.channelSet },
+  { path: ['update'], method: '', flags: { '--handoff': { param: 'handoff', kind: 'bool' } }, local: local.update },
+
+  // ---- server: `herdr server` runs it in the foreground
+  { path: ['server'], method: '', local: local.server },
+  { path: ['server', 'update-agent-manifests'], method: '', flags: { '--json': { param: 'json', kind: 'bool' } }, local: local.updateAgentManifests },
+
+  // ---- sessions (herdr's named sessions, over data roots)
+  { path: ['session'], method: '', local: local.sessionGroup },
+  { path: ['session', 'list'], method: '', flags: { '--json': { param: 'json', kind: 'bool' } }, local: local.sessionList },
+  { path: ['session', 'attach'], method: '', positionals: [{ param: 'name', kind: 'string' }], local: local.sessionAttach },
+  { path: ['session', 'stop'], method: '', positionals: [{ param: 'name', kind: 'string' }], flags: { '--json': { param: 'json', kind: 'bool' } }, local: local.sessionStop },
+  { path: ['session', 'delete'], method: '', positionals: [{ param: 'name', kind: 'string' }], flags: { '--json': { param: 'json', kind: 'bool' } }, local: local.sessionDelete },
+
+  // ---- direct terminal attach (herdr's `terminal …`, `agent attach`)
+  { path: ['terminal'], method: '', local: local.terminalGroup },
+  { path: ['terminal', 'attach'], method: '', positionals: [{ param: 'terminal_id', kind: 'string' }], flags: { '--takeover': { param: 'takeover', kind: 'bool' } }, local: local.terminalAttach },
+  { path: ['terminal', 'session'], method: '', local: local.terminalSessionGroup },
+  {
+    path: ['terminal', 'session', 'control'], method: '', positionals: [{ param: 'target', kind: 'string' }],
+    flags: { '--takeover': { param: 'takeover', kind: 'bool' }, '--cols': { param: 'cols', kind: 'number' }, '--rows': { param: 'rows', kind: 'number' } },
+    local: (args, context) => local.terminalSession('control', args, context)
+  },
+  {
+    path: ['terminal', 'session', 'observe'], method: '', positionals: [{ param: 'target', kind: 'string' }],
+    flags: { '--cols': { param: 'cols', kind: 'number' }, '--rows': { param: 'rows', kind: 'number' } },
+    local: (args, context) => local.terminalSession('observe', args, context)
+  },
+  { path: ['terminal', 'title', 'set'], method: 'client.window_title.set', id: 'cli:terminal:title:set', positionals: [{ param: 'title', kind: 'string' }] },
+  { path: ['terminal', 'title', 'clear'], method: 'client.window_title.clear', id: 'cli:terminal:title:clear' },
+  { path: ['agent', 'attach'], method: '', positionals: [{ param: 'target', kind: 'string' }], flags: { '--takeover': { param: 'takeover', kind: 'bool' } }, local: local.agentAttach }
 ]
 
 export class UsageError extends Error {}
@@ -782,9 +883,18 @@ export async function sendHerdrRequest(socketPath: string, request: unknown, tim
  * A server that is not running is reported in herdr's error shape, so a tool that
  * parses stderr (`{"error":{"message":…}}`) reads a message rather than a stack.
  */
-export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEnv = process.env, dataRoot?: string): Promise<number | null> {
+export async function runHerdrCli(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+  dataRoot?: string,
+  hooks: { launch?: (dataRoot: string) => Promise<number> } = {}
+): Promise<number | null> {
   const command = findHerdrCommand(argv)
   if (command === null) return null
+  if (command.local !== undefined) {
+    const context: HerdrCliContext = { env, dataRoot, socket: herdrSocket(env, dataRoot), ...(hooks.launch === undefined ? {} : { launch: hooks.launch }) }
+    return await command.local(argv.slice(command.path.length), context)
+  }
   let request
   try {
     request = buildHerdrRequest(command, argv.slice(command.path.length), env)
@@ -801,9 +911,7 @@ export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEn
     if (command.run !== undefined) ({ response, text } = await command.run(request, (next) => sendHerdrRequest(socket, next, timeout)))
     else response = await sendHerdrRequest(socket, request, timeout)
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    const message = code === 'ENOENT' || code === 'ECONNREFUSED' ? 'herdr server is not running' : error instanceof Error ? error.message : String(error)
-    process.stderr.write(`${JSON.stringify({ id: request.id, error: { code: 'server_not_running', message } })}\n`)
+    process.stderr.write(`${JSON.stringify(transportError(request.id, socket, env, error))}\n`)
     return 1
   }
   const hasError = typeof response === 'object' && response !== null && 'error' in response
@@ -817,6 +925,23 @@ export async function runHerdrCli(argv: readonly string[], env: NodeJS.ProcessEn
     if (typeof read === 'string') process.stdout.write(read)
   } else if (command.output !== 'quiet') process.stdout.write(`${JSON.stringify(response)}\n`)
   return 0
+}
+
+/** True when nothing listens on the socket (herdr's `server_not_running_error`). */
+export function isServerNotRunning(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === 'ENOENT' || code === 'ECONNREFUSED'
+}
+
+/**
+ * herdr's `server_not_running` response (`src/cli/server_not_running.rs`) for a dead
+ * socket; any other transport failure keeps its message.
+ */
+export function transportError(id: string, socket: string, env: NodeJS.ProcessEnv, error: unknown): { id: string; error: { code: string; message: string } } {
+  if (!isServerNotRunning(error)) return { id, error: { code: 'transport_error', message: error instanceof Error ? error.message : String(error) } }
+  const session = env['HERDR_SESSION']
+  const attach = session !== undefined && session.length > 0 && session !== 'default' ? `herdr session attach ${session}` : 'herdr'
+  return { id, error: { code: 'server_not_running', message: `no herdr server is running at ${socket}; run \`${attach}\` to start or attach it` } }
 }
 
 // ---- multi-request commands -------------------------------------------------------

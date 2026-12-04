@@ -125,6 +125,12 @@ const keyRows = herdrKeys.map((k) => ({
 }))
 const cliRows = herdrCli.map((c) => ({ name: c.leaf, section: c.section, ...status(CLI_HAVE.has(c.leaf), c.leaf, c.section) }))
 
+// `herdr api schema` prints the schema bundled in assets/herdr/; it must be herdr's
+// file as it is, and every method it lists must be one our socket answers.
+const bundledSchemaText = read(join(repo, 'assets', 'herdr', 'herdr-api.schema.json'))
+const bundledSchemaCurrent = bundledSchemaText === read(join(docs, 'api', 'herdr-api.schema.json'))
+const bundledUnanswered = herdrMethods.filter((m) => !tsMethods.has(m) && exclusion(m) === null)
+
 const herdrKeySet = new Set(herdrKeys.map((k) => k.key))
 const tsOnlyKeys = [...tsKeys].filter((k) => !herdrKeySet.has(k)).sort()
 const tsOnlyMethods = [...ownMethods].filter((m) => !herdrMethods.includes(m)).sort()
@@ -171,6 +177,9 @@ Not yet measured here: keybinding entries, agent manifests and integrations, mod
 overlays. Those land with phases 16–18.
 
 ## Socket API methods
+
+Bundled schema (\`assets/herdr/herdr-api.schema.json\`, printed by \`herdr api schema\`):
+${bundledSchemaCurrent ? "identical to herdr's" : "**differs from herdr's; copy it again**"}${bundledUnanswered.length === 0 ? ', and every in-scope method in it is answered.' : `; unanswered: ${bundledUnanswered.join(', ')}.`}
 
 ${table(methodRows, false)}
 

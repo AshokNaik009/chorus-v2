@@ -15,14 +15,17 @@ remote (phase 6) and the mobile layout.
 |---|---|---|---|---|
 | Socket API methods | 100 | 100 | 100% | 2 |
 | Subscription events | 25 | 26 | 96% | 0 |
-| CLI leaf commands | 68 | 96 | 71% | 6 |
-| Config keys | 4 | 205 | 2% | 6 |
-| **All** | **197** | **427** | **46%** | |
+| CLI leaf commands | 96 | 96 | 100% | 6 |
+| Config keys | 5 | 205 | 2% | 6 |
+| **All** | **226** | **427** | **53%** | |
 
 Not yet measured here: keybinding entries, agent manifests and integrations, modes and
 overlays. Those land with phases 16–18.
 
 ## Socket API methods
+
+Bundled schema (`assets/herdr/herdr-api.schema.json`, printed by `herdr api schema`):
+identical to herdr's, and every in-scope method in it is answered.
 
 | Item | Status | Note |
 |---|---|---|
@@ -167,32 +170,32 @@ Lifecycle events are derived by diffing successive session snapshots
 
 | Section | Item | Status | Note |
 |---|---|---|---|
-| Launch and status | `update` | — |  |
-| Launch and status | `completion` | — |  |
-| Launch and status | `channel show` | — |  |
-| Launch and status | `channel set` | — |  |
-| Launch and status | `status` | — |  |
-| Launch and status | `status server` | — |  |
-| Launch and status | `status client` | — |  |
-| Launch and status | `api schema` | — |  |
+| Launch and status | `update` | **done** |  |
+| Launch and status | `completion` | **done** |  |
+| Launch and status | `channel show` | **done** |  |
+| Launch and status | `channel set` | **done** |  |
+| Launch and status | `status` | **done** |  |
+| Launch and status | `status server` | **done** |  |
+| Launch and status | `status client` | **done** |  |
+| Launch and status | `api schema` | **done** |  |
 | Saved SSH machines | `machine list` | excluded | remote (phase 6, out of target) |
 | Saved SSH machines | `machine add` | excluded | remote (phase 6, out of target) |
 | Saved SSH machines | `machine rename` | excluded | remote (phase 6, out of target) |
 | Saved SSH machines | `machine disable` | excluded | remote (phase 6, out of target) |
 | Saved SSH machines | `machine enable` | excluded | remote (phase 6, out of target) |
 | Saved SSH machines | `machine remove` | excluded | remote (phase 6, out of target) |
-| Shell completions | `completions` | — |  |
-| Server | `server` | — |  |
+| Shell completions | `completions` | **done** |  |
+| Server | `server` | **done** |  |
 | Server | `server stop` | **done** |  |
 | Server | `server reload-config` | **done** |  |
 | Server | `server agent-manifests` | **done** |  |
-| Server | `server update-agent-manifests` | — |  |
+| Server | `server update-agent-manifests` | **done** |  |
 | Server | `server reload-agent-manifests` | **done** |  |
 | Notifications | `notification show` | **done** |  |
-| Sessions | `session list` | — |  |
-| Sessions | `session attach` | — |  |
-| Sessions | `session stop` | — |  |
-| Sessions | `session delete` | — |  |
+| Sessions | `session list` | **done** |  |
+| Sessions | `session attach` | **done** |  |
+| Sessions | `session stop` | **done** |  |
+| Sessions | `session delete` | **done** |  |
 | Workspaces | `workspace list` | **done** |  |
 | Workspaces | `workspace create` | **done** |  |
 | Workspaces | `workspace get` | **done** |  |
@@ -242,31 +245,31 @@ Lifecycle events are derived by diffing successive session snapshots
 | Agents | `agent rename` | **done** |  |
 | Agents | `agent focus` | **done** |  |
 | Agents | `agent wait` | **done** |  |
-| Agents | `agent attach` | — |  |
+| Agents | `agent attach` | **done** |  |
 | Agents | `agent start` | **done** |  |
 | Agents | `agent explain` | **done** |  |
-| Direct terminal attach | `terminal attach` | — |  |
-| Direct terminal attach | `terminal session control` | — |  |
-| Direct terminal attach | `terminal session observe` | — |  |
-| Direct terminal attach | `terminal title set` | — |  |
-| Direct terminal attach | `terminal title clear` | — |  |
+| Direct terminal attach | `terminal attach` | **done** |  |
+| Direct terminal attach | `terminal session control` | **done** |  |
+| Direct terminal attach | `terminal session observe` | **done** |  |
+| Direct terminal attach | `terminal title set` | **done** |  |
+| Direct terminal attach | `terminal title clear` | **done** |  |
 | Output waits | `pane wait-output` | **done** |  |
 | Integrations | `integration install` | **done** |  |
 | Integrations | `integration uninstall` | **done** |  |
 | Integrations | `integration status` | **done** |  |
-| Plugins | `plugin install` | — |  |
-| Plugins | `plugin update` | — |  |
-| Plugins | `plugin list` | — |  |
-| Plugins | `plugin uninstall` | — |  |
+| Plugins | `plugin install` | **done** |  |
+| Plugins | `plugin update` | **done** |  |
+| Plugins | `plugin list` | **done** |  |
+| Plugins | `plugin uninstall` | **done** |  |
 | Plugins | `plugin enable` | **done** |  |
 | Plugins | `plugin disable` | **done** |  |
 | Plugins | `plugin link` | **done** |  |
 | Plugins | `plugin unlink` | **done** |  |
-| Plugins | `plugin config-dir` | — |  |
+| Plugins | `plugin config-dir` | **done** |  |
 | Plugins | `plugin action list` | **done** |  |
-| Plugins | `plugin action invoke` | — |  |
+| Plugins | `plugin action invoke` | **done** |  |
 | Plugins | `plugin log list` | **done** |  |
-| Plugins | `plugin pane open` | — |  |
+| Plugins | `plugin pane open` | **done** |  |
 | Plugins | `plugin pane focus` | **done** |  |
 | Plugins | `plugin pane close` | **done** |  |
 
@@ -345,7 +348,7 @@ herdr-ts keys are kebab-case in its own tables; they are compared after `-` → 
 | Terminal | `terminal.shell_mode` | — |  |
 | Terminal | `terminal.new_cwd` | — |  |
 | Terminal | `terminal.kitty_graphics` | excluded | kitty graphics |
-| Updates | `update.channel` | — |  |
+| Updates | `update.channel` | **done** |  |
 | Updates | `update.version_check` | — |  |
 | Updates | `update.manifest_check` | — |  |
 | Keybindings | `keys.prefix` | **done** |  |

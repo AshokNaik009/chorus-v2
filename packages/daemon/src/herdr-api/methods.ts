@@ -171,7 +171,21 @@ function session(context: HerdrContext, paneId: string) {
 // ---- the table --------------------------------------------------------------------
 
 export const METHODS: Readonly<Record<string, Handler>> = {
-  ping: (context) => ({ type: 'pong', version: context.version, protocol: HERDR_COMPAT_PROTOCOL }),
+  // herdr's `ServerCapabilities`. No live handoff (excluded) and no herdr endpoint wire;
+  // generation 1 is the one our own CLI and TUI speak, which `herdr status` compares.
+  ping: (context) => ({
+    type: 'pong',
+    version: context.version,
+    protocol: HERDR_COMPAT_PROTOCOL,
+    capabilities: {
+      live_handoff: false,
+      detached_server_daemon: true,
+      endpoint_protocol_generation: 1,
+      surface_interest: false,
+      health_check: false,
+      ssh_agent_registration: false
+    }
+  }),
 
   'server.stop': (context) => {
     // Answer first; the socket closes as the daemon stops.

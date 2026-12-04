@@ -21,7 +21,7 @@ import { isAbsolute, join } from 'node:path'
 import { HERDR_COMPAT_VERSION, type InstalledPluginInfo, type PluginEntrypointInfo, type PluginPlatform } from '@leap-chorus/protocol'
 import { parseToml } from '@leap-chorus/config-loader'
 import { currentPluginPlatform, effectivePlatforms, loadPluginManifest, PluginManifestError } from '../plugins/manifest.js'
-import { hashDirectory, PluginRegistryError, type PluginRecord } from '../plugins/registry.js'
+import { hashDirectory, PluginRegistryError, type PluginRecord, type PluginStore } from '../plugins/registry.js'
 import { PluginBusyError } from '../plugins/run.js'
 import * as model from '../rpc/session-model.js'
 import { RequestError } from '../rpc/params.js'
@@ -211,6 +211,14 @@ function minHerdrVersion(manifestPath: string): string {
 }
 
 export function pluginLink(context: HerdrContext, params: Params): Result {
+  return linkPlugin(store(context), params)
+}
+
+/**
+ * `plugin.link` over a store, so the CLI can link with no server running, as herdr's
+ * `offline_plugin_link_response` does: the registry is a file either way.
+ */
+export function linkPlugin(plugins: PluginStore, params: Params): Result {
   const path = str(params, 'path')
   const enabled = optBool(params, 'enabled') ?? true
   const source = params['source']
@@ -226,7 +234,6 @@ export function pluginLink(context: HerdrContext, params: Params): Result {
   }
   const minVersion = minHerdrVersion(loaded.manifestPath)
   const { manifest, root } = loaded
-  const plugins = store(context)
   try {
     plugins.ensureUserDirs(manifest.id)
   } catch (error) {

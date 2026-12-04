@@ -15,6 +15,7 @@ import { attach } from './attach.js'
 import { TuiApp } from './app.js'
 import { HerdrCompatError, translateHerdrArgv, writeShim } from './compat.js'
 import { runHerdrCli } from './herdr-cli.js'
+import { sessionDataRoot, validateSessionName } from './herdr-cli-local.js'
 import { PluginStore, resolveDataRoot } from '@leap-chorus/daemon'
 import { HERDR_COMPAT_VERSION } from '@leap-chorus/protocol'
 import { pluginCommand } from './plugin-cli.js'
@@ -26,6 +27,8 @@ Usage: leap-chorus [options] [--] [command [args...]]
 Options:
   --data-root <path>   daemon data root (default: $LEAP_CHORUS_DATA_DIR, else ~/.leap-chorus)
   --config <path>      config file (default: $LEAP_CHORUS_CONFIG, else ~/.config/leap-chorus/config.toml)
+  --session <name>     use a named persistent session (its own daemon, under
+                       <data root>/sessions/<name>; also $HERDR_SESSION)
   --cwd <path>         working directory for new panes
   --no-sync            never use synchronized output, even if the terminal supports it
   --no-mouse           do not ask the terminal for mouse reports
@@ -516,7 +519,7 @@ async function compatCommand(options: Options, request: { flavour: string; rest:
   }
   for (const note of translated.notes) process.stderr.write(`herdr-compat: ${note}\n`)
   const prefix = options.dataRoot === undefined ? [] : ['--data-root', options.dataRoot]
-  return main([...prefix, ...translated.argv])
+  return main([...prefix, ...translated.argv], { legacyOnly: true })
 }
 
 /** `herdr --version`: the herdr release this implements first, since tools parse the first x.y.z. */
@@ -537,7 +540,59 @@ function stripDataRoot(argv: readonly string[]): string[] {
   return out
 }
 
-export async function main(argv: readonly string[] = process.argv.slice(2)): Promise<number> {
+/**
+ * herdr's `--session <name>` / `--session=<name>` (`src/session.rs`
+ * `configure_from_args`): taken out of argv before anything else reads it, and turned
+ * into the session's data root. Without one, `HERDR_SESSION` picks the session unless a
+ * pane's `HERDR_SOCKET_PATH` already names the server. `default` is the default root.
+ */
+function applySession(argv: readonly string[], env: NodeJS.ProcessEnv): { argv: string[]; error?: string } {
+  const out: string[] = []
+  let requested: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string
+    if (arg === '--') {
+      out.push(...argv.slice(i))
+      break
+    }
+    if (arg === '--session') {
+      const value = argv[i + 1]
+      if (value === undefined) return { argv: out, error: 'missing value for --session' }
+      requested = value
+      i++
+      continue
+    }
+    if (arg.startsWith('--session=')) {
+      requested = arg.slice('--session='.length)
+      continue
+    }
+    out.push(arg)
+  }
+  const fromEnv = env['HERDR_SOCKET_PATH'] === undefined || env['HERDR_SOCKET_PATH'] === '' ? env['HERDR_SESSION'] : undefined
+  const name = requested ?? fromEnv
+  if (name === undefined || name === '' || out.includes('--data-root')) return { argv: out }
+  if (name !== 'default') {
+    const invalid = validateSessionName(name)
+    if (invalid !== null) return requested === undefined ? { argv: out } : { argv: out, error: invalid }
+  }
+  if (requested !== undefined) {
+    if (name === 'default') delete env['HERDR_SESSION']
+    else env['HERDR_SESSION'] = name
+  }
+  return { argv: ['--data-root', sessionDataRoot(name, env), ...out] }
+}
+
+export async function main(
+  rawArgv: readonly string[] = process.argv.slice(2),
+  // The compat shim's translated argv names our own verbs; the herdr table had its turn.
+  internal: { legacyOnly?: boolean } = {}
+): Promise<number> {
+  const session = applySession(rawArgv, process.env)
+  if (session.error !== undefined) {
+    process.stderr.write(`${session.error}\n`)
+    return 2
+  }
+  const argv = session.argv
   const options = parseArgs(argv)
   if (options.help) {
     process.stdout.write(USAGE)
@@ -548,9 +603,12 @@ export async function main(argv: readonly string[] = process.argv.slice(2)): Pro
   // herdr's CLI verbs (`workspace list`, `pane split --current …`), answered by the
   // herdr socket in herdr's JSON. Our older `pane` and `tab` verbs remain for what
   // the herdr table does not have yet.
-  {
+  if (internal.legacyOnly !== true) {
     const rest = stripDataRoot(argv)
-    const native = await runHerdrCli(rest, process.env, options.dataRoot)
+    const native = await runHerdrCli(rest, process.env, options.dataRoot, {
+      // `session attach <name>`: the TUI on that session's data root.
+      launch: (dataRoot) => main(['--data-root', dataRoot])
+    })
     if (native !== null) return native
   }
   if (options.killServer) return killServer(options)

@@ -85,8 +85,9 @@ describe('plugin install', () => {
   it('installs and reports the pin it recorded', async () => {
     const result = await cli(dataRoot, 'plugin', 'install', repo.path, '--yes')
     expect(result.code).toBe(0)
-    expect(result.stdout).toContain('Installed fixture.viewer 0.1.0')
-    expect(result.stdout).toMatch(/pinned {2}sha256:[0-9a-f]{64}/u)
+    // herdr's success lines (`Installed <id> from <source>.` / `Config: <dir>`).
+    expect(result.stdout).toContain(`Installed fixture.viewer from ${repo.path}.`)
+    expect(result.stdout).toMatch(/bytes {3}sha256:[0-9a-f]{64}/u)
     expect(readFileSync(join(dataRoot, 'plugins', 'store', 'fixture.viewer', 'built-marker'), 'utf8')).toBe('built')
   })
 
@@ -137,7 +138,8 @@ describe('plugin list --json', () => {
 
   async function listed(): Promise<{ shim_path: string; plugins: ListedPlugin[] }> {
     await cli(dataRoot, 'plugin', 'install', repo.path, '--yes')
-    const result = await cli(dataRoot, 'plugin', 'list', '--json')
+    // Our detailed shape; a bare `plugin list --json` is herdr's envelope.
+    const result = await cli(dataRoot, 'plugin', 'list', 'fixture.viewer', '--json')
     expect(result.code).toBe(0)
     return JSON.parse(result.stdout) as { shim_path: string; plugins: ListedPlugin[] }
   }
@@ -187,14 +189,14 @@ describe('plugin list --json', () => {
   it('answers with an empty list rather than an error when nothing is installed', async () => {
     const result = await cli(dataRoot, 'plugin', 'list', '--json')
     expect(result.code).toBe(0)
-    expect((JSON.parse(result.stdout) as { plugins: unknown[] }).plugins).toEqual([])
+    expect((JSON.parse(result.stdout) as { result: { plugins: unknown[] } }).result.plugins).toEqual([])
   })
 
   it('works with no daemon running', async () => {
     // The registry is a file. The first install happens before anyone opens the TUI.
     const result = await cli(dataRoot, 'plugin', 'list')
     expect(result.code).toBe(0)
-    expect(result.stdout).toContain('no plugins installed')
+    expect(result.stdout).toContain('No plugins installed.')
   })
 })
 
@@ -332,7 +334,8 @@ describe('the $HERDR_BIN_PATH shim', () => {
 
   it('tells a plugin plainly when it asks for something this host has no answer to', async () => {
     const shim = await shimPath(dataRoot)
-    const result = await viaShim(dataRoot, shim, ['plugin', 'install', 'acme/tool'])
+    // `plugin install` is herdr's own command now; `plugin frobnicate` is nobody's.
+    const result = await viaShim(dataRoot, shim, ['plugin', 'frobnicate'])
     expect(result.code).toBe(2)
     expect(result.stderr).toContain('unsupported')
     expect(result.stderr).toContain('NOT herdr')

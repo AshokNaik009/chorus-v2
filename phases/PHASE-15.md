@@ -62,6 +62,15 @@ methods 31/100, events 0/26, CLI 27/96, config 4/205.
 Behaviour change: `leap-chorus pane list` / `tab list` print herdr's JSON, not our
 camelCase array (decision 2). Two existing tests were updated to read it.
 
+Existing tests updated for the intended changes (`client/test/plugin-cli.test.ts`):
+- The install output is now herdr's `Installed <id> from <source>.` line, and the pin
+  is shown in the preview's `bytes` line.
+- The detailed `--json` shape is read through `plugin list <id> --json`.
+- The empty `plugin list --json` is herdr's envelope.
+- The empty human list now reads `No plugins installed.`.
+- The shim's "unsupported" case uses `plugin frobnicate`, since `plugin install` is a
+  herdr command now.
+
 Divergences, named: `pane.read` `recent_unwrapped` reads the same rows as `recent`, and
 `format: ansi` answers plain text; `pane.send_input` sends text unbracketed.
 
@@ -412,6 +421,161 @@ Divergences, named:
 Score after this slice: methods 100/100, events 25/26, CLI 68/96, config 4/205
 (all 197/427, from 145).
 
+## Done (sixth slice): the rest of herdr's CLI
+
+Every leaf in herdr's `cli-reference.mdx` now runs. Commands that are one socket request
+stay rows in `HERDR_COMMANDS`; the rest are rows with a `local` handler
+(`HerdrCommand.local`, in `client/src/herdr-local/`), each ported from the herdr file it
+names, with herdr's usage lines, output text, JSON keys and exit codes (0 / 1 for a
+failure or an error envelope on stderr / 2 for usage).
+
+- **Pane output.** `pane send-text|send-keys|run` print nothing on success and `pane read`
+  prints only the text (herdr's `Output::Quiet` / `Output::Read`); errors still go to
+  stderr as the envelope. Request ids follow herdr (`cli:pane:list|get|current|close`).
+  A dead socket now answers herdr's `server_not_running` message (`no herdr server is
+  running at <socket>; run \`herdr\` to start or attach it`).
+- **`status` / `status server` / `status client`** (`herdr-local/status.ts`, herdr's
+  `src/cli/status.rs`): the text and `--json` shapes. `ping` now carries herdr's
+  `capabilities` (no live handoff, detached daemon, endpoint generation 1, the generation
+  our own client speaks), so `restart_needed` / `server_binary_stale` read `no`.
+- **`api schema [--json | --output PATH]`, `api snapshot`.** herdr bundles its
+  schema-generated `docs/next/api/herdr-api.schema.json` (`include_str!`); we ship that
+  file unmodified as `assets/herdr/herdr-api.schema.json` (copied by `build-app.mjs`,
+  credited in NOTICE). `herdr-parity.mjs` now checks it is byte-identical to herdr's
+  and that every in-scope method in it is answered (both true). `api snapshot` is
+  `session.snapshot` with id `cli:api:snapshot`.
+- **`completion` / `completions <bash|elvish|fish|powershell|zsh>`**
+  (`herdr-local/completion.ts`). herdr generates these with `clap_complete` from its clap
+  tree. We port what `clap_complete` emits for all five shells: `_herdr`, the
+  `herdr__subcmd__…` state machine, `__fish_herdr_*` helpers and the `_arguments` nesting.
+  The tree comes from `HERDR_COMMANDS` plus herdr's `.about()` strings, so it offers the
+  commands this CLI answers. The layout was compared with the scripts a real herdr 0.9.1
+  binary prints. `bash -n` and `zsh -n` pass, and a bash `COMP_WORDS` run completes
+  `pl` → `plugin`, `pane sp` → `split`, `--direction` → `right down`, and the shells.
+- **`channel show|set`, `update`.** `[update] channel` is now a config key (counted),
+  `channel set stable` upserts it into the config file and prints herdr's line plus the
+  update guidance, as herdr does for package-manager installs. `channel set preview` and
+  `update` answer herdr's "self-update is disabled" path: a source checkout updates with
+  `git pull && pnpm install && pnpm build`.
+- **`server`** runs the daemon in the foreground (supervised setups); `server <unknown>`
+  prints herdr's server help. **`server update-agent-manifests`** fails the way herdr's
+  does when the fetch fails (`agent_manifest_update_failed`), since there is no remote
+  manifest feed (phase 18).
+- **Sessions** (`herdr-local/sessions.ts`, herdr's `src/session.rs`): `--session NAME`
+  (and `--session=NAME`, `HERDR_SESSION` unless a pane's `HERDR_SOCKET_PATH` is set)
+  selects `<data root>/sessions/<name>`, a separate daemon; `default` is the data root.
+  `session list [--json]` (herdr's table / `{"sessions":[…]}`), `session attach <name>`
+  (launches the TUI there), `session stop <name> [--json]` (`server.stop`, then waits up
+  to 15 s for the socket to go), `session delete <name> [--json]` with herdr's name
+  validation, exact-name check and errors.
+- **Direct terminal attach** (`herdr-local/terminal.ts`). herdr serves these over its
+  private client socket (excluded wire). They run on our protocol instead: subscribe to the
+  pane's session, render each snapshot as ANSI (`snapshotAnsi`), and write input back.
+  - `terminal attach <terminal_id> [--takeover]` and `agent attach <target>` (resolved
+    with `agent.get`, id `cli:agent:attach:resolve`, as herdr does) go full screen at this
+    terminal's size and detach on `ctrl+b q` (`ctrl+b ctrl+b` sends `ctrl+b`).
+  - `terminal session observe|control <target> [--cols N] [--rows N] [--takeover]` take a
+    pane, terminal or agent target and print herdr's `terminal.frame` / `terminal.closed`
+    records with base64 ANSI. `control` reads `terminal.input` / `resize` / `release`
+    on stdin.
+  - `terminal title set|clear` are `client.window_title.*` rows.
+- **Plugins.**
+  - herdr's `plugin list [--plugin ID] [--json]` prints herdr's human list or the raw
+    envelope. Without a server it reads the registry itself (`offline_plugin_list_response`).
+  - `plugin link` now links offline too (`linkPlugin` split out of `plugin.link`), which
+    removes the fifth slice's divergence.
+  - `plugin action invoke <action_id> [--plugin ID]` sends `context.invocation_source:
+    "cli"` and prints the log record.
+  - `plugin pane open --plugin --entrypoint …` covers herdr's flags (hidden `popup`,
+    `fullscreen` → `zoomed`, `--width/--height`) and prints the envelope.
+  - The older offline verbs keep working, picked by the words only they take:
+    `plugin list <id>`, `action invoke … --cwd`, `pane open` without `--entrypoint`.
+  - `plugin install` keeps herdr's argv, the `--yes` rule and its two-line success
+    message, over our installer.
+  - `plugin update [targets] [--yes]` follows herdr: GitHub-managed only, the "already up
+    to date" / "locally linked" / "not installed" messages, and the enabled state kept.
+  - `plugin uninstall <id|owner/repo>` goes through `plugin.unlink`, or edits the
+    registry when no server is running, and prints `Uninstalled X.`.
+  - `plugin config-dir` has herdr's usage line; with no id it falls back to the older
+    verb, which defaults the id from `$HERDR_PLUGIN_ID`.
+  - The `$HERDR_BIN_PATH` shim tries herdr's table first, as before. What it translates
+    now goes straight to our own verbs (`main(…, { legacyOnly: true })`), so a launcher's
+    `plugin pane open` that relies on `$HERDR_PLUGIN_ENTRYPOINT_ID` still prints a bare
+    pane id.
+
+Verified on a scratch daemon (`herdr server` in the foreground, temp HOME and data root):
+- **Status and API.** `status` text and `--json`, both before and after the server
+  started, plus `status client` / `status server --json` and the usage errors.
+  `api schema` summary / `--json`; `--output` wrote a file `cmp`-identical to herdr's.
+  `api snapshot`.
+- **Panes.** `pane send-text|send-keys|run` printed nothing, exit 0, and `pane read`
+  printed only `hello` / `ran-it`.
+- **Terminal streams.** `terminal session observe` printed frames and then
+  `terminal.closed` when the pane closed. `control` ran the stdin input: the frame showed
+  `echo controlled` at 90×20, and the mouse and garbage lines each got herdr's "input
+  ignored" message.
+- **Attach.** `terminal attach` in a PTY showed the pane, typed `echo attached-ok` into
+  it, detached on `ctrl+b q` with exit 0 and left the alternate screen. The pane's
+  scrollback had the command.
+- **Errors.** `agent attach` on a non-agent returned `agent_not_found`, and
+  `terminal title set|clear` returned `no_foreground_client`.
+- **Channel and update.** `channel set stable` wrote `[update] channel = "stable"`,
+  which `server reload-config` applied with no diagnostics. `preview`, `update` and
+  `server update-agent-manifests` exited 1 with herdr's messages.
+- **Sessions.** `--session work server` started a second daemon. `session list` showed
+  both, and `HERDR_SESSION=work status server` and `--session work workspace list`
+  reached it. `delete` while running was refused, then `stop`, then `delete --json`.
+  `delete default` and a bad name gave herdr's errors. `session attach s2` in a PTY
+  launched the TUI on a new session.
+- **Plugins.** On a linked fixture plugin: `list` (human and `--json`) and legacy
+  `list demo`. `action invoke` returned the record and the log showed `succeeded` with
+  its stdout. Legacy `invoke --cwd` printed the stdout. `pane open` returned the
+  envelope, a bad placement exited 2, and legacy `pane open` printed the id.
+  `config-dir`, then `uninstall` twice (the second said not installed).
+- **Plugins offline** (server stopped): `link --disabled`, `list`, and `pane open` →
+  `server_not_running`. Then `uninstall`, `install` (no `--yes`: exit 2; `--yes`:
+  herdr's lines), `update` ("No GitHub-managed plugins installed.", "locally linked"),
+  and the install usage errors.
+- **Completion.** Checked all five shells, the `completions` alias, `tcsh` (exit 2), and
+  the syntax and completion checks above.
+
+Divergences, named:
+- `completion` scripts follow `clap_complete`'s format but are not byte-identical to
+  herdr's. Help strings for value options are mostly empty, and herdr-only commands
+  (`config`, `machine`) and root flags (`--remote`, `--machine`, `--handoff`, …) are
+  absent.
+- `status`: `endpoint_capabilities` is empty, `remote_host_bridge` is false, and
+  `binary` is the client script.
+- There is no self-update or preview channel: `update` and `channel set preview` always
+  give the package-manager answer. There is also no remote manifest feed, so
+  `update-agent-manifests` always fails.
+- Sessions:
+  - They live under the data root, not herdr's config dir.
+  - A named session's daemon has its own plugin registry (herdr's is global per user),
+    and the CLI's plugin commands use the default root's unless `--data-root` is given.
+  - `server stop` stays the herdr-socket `server.stop` row rather than herdr's
+    stop-and-wait.
+- Direct attach:
+  - It is not herdr's wire. `--takeover` is accepted but nothing enforces a single
+    controller.
+  - Attach and control resize the pane's session for their duration and restore it
+    after, and a TUI on the same pane sees the size change.
+  - Observe frames are the pane's own size (`--cols/--rows` only size `control`) and are
+    always `full`.
+  - `terminal.scroll` and `terminal.mouse` are refused with an "ignored" message.
+  - `agent attach` was checked only on its error path (no detected agent in the scratch
+    session); it shares the attach loop verified above.
+- Plugins:
+  - `plugin install` also takes a local path (ours, a superset).
+  - Its preview text is our installer's, not herdr's `print_install_preview`.
+  - `plugin update` was not run against GitHub (no network fixture); its selection and
+    messages were.
+  - `plugin list --json` is now herdr's envelope. Our old `shim_path` shape is only
+    reachable through the legacy `plugin list <id> --json`.
+
+Score after this slice: methods 100/100, events 25/26, CLI 96/96, config 5/205
+(all 226/427, from 197).
+
 ## Remaining, in order
 
 2. ~~`pane.{layout,neighbor,…,link.*}`, `layout.*`~~: done (third slice).
@@ -420,5 +584,6 @@ Score after this slice: methods 100/100, events 25/26, CLI 68/96, config 4/205
 4. ~~`worktree.*`, `workspace.move_block`, `session.snapshot`, `notification.show`,
    `client.window_title.*`, `integration.*`, `plugin.*`, `server.agent_manifests`~~:
    done (fifth slice).
-5. The CLI rows for each, `api schema` / `api snapshot`, `status`, `completion`.
+5. ~~The CLI rows for each, `api schema` / `api snapshot`, `status`, `completion`~~:
+   done (sixth slice).
 6. Short public ids; plugins' `HERDR_PANE_ID` in the public form.

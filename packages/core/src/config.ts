@@ -256,6 +256,8 @@ export interface SoundConfig {
 export interface Config {
   /** A named theme, applied under any explicit `[theme]` colours. */
   readonly themeName: ThemeName
+  /** herdr's `update.channel`, which `herdr channel show|set` read and write. */
+  readonly updateChannel: 'stable' | 'preview'
   readonly sound: SoundConfig
   readonly general: GeneralConfig
   readonly ui: UiConfig
@@ -323,6 +325,7 @@ export const DEFAULT_PREFIX_BINDINGS: Readonly<Record<string, string>> = {
 
 export const DEFAULT_CONFIG: Config = {
   themeName: '',
+  updateChannel: 'stable',
   // Both on: the entire point of a status badge is to be noticed, and the two
   // transitions worth a noise are "your turn" and "it finished".
   sound: { agentDone: true, agentBlocked: true, donePath: '', blockedPath: '' },
@@ -493,6 +496,10 @@ const SCHEMA: readonly TableSpec[] = [
     ]
   },
   {
+    key: 'update',
+    fields: [{ key: 'channel', kind: 'enum', values: ['stable', 'preview'] }]
+  },
+  {
     key: 'keys',
     fields: [
       { key: 'prefix', kind: 'chord' },
@@ -543,6 +550,7 @@ const FIELD_PATHS: Readonly<Record<string, [keyof Config, string] | [keyof Confi
   'theme.agent-blocked': ['theme', 'agentBlocked'],
   'theme.agent-done': ['theme', 'agentDone'],
   'theme.name': ['themeName'],
+  'update.channel': ['updateChannel'],
   'sound.agent-done': ['sound', 'agentDone'],
   'sound.agent-blocked': ['sound', 'agentBlocked'],
   'sound.done-path': ['sound', 'donePath'],
@@ -767,6 +775,7 @@ function applyField(
 function structuredCopy(config: Config): Config {
   return {
     themeName: config.themeName,
+    updateChannel: config.updateChannel,
     sound: { ...config.sound },
     general: { ...config.general },
     ui: { ...config.ui },

@@ -23,6 +23,10 @@ herdr. Apache-2.0 requires retaining the license text and attribution notices in
 derived files; herdr ships no NOTICE of its own, so reproducing its LICENSE here
 plus a provenance line in each derived file satisfies that.
 
+`assets/herdr/herdr-api.schema.json` is herdr's generated socket API schema
+(`docs/next/api/herdr-api.schema.json`), unmodified; `herdr api schema` prints it, as
+herdr's binary does.
+
 `packages/daemon/src/plugins/manifest.ts` ports the subset of herdr's
 `src/app/api/plugins/manifest.rs` this host honours: the `herdr-plugin.toml` key
 names and shapes, the id and platform validation, the duplicate-id rules and the
