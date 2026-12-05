@@ -24,6 +24,10 @@
  */
 
 import { isCommandName } from './commands.js'
+import { prefixChord, resolveKeymap } from './keymap.js'
+
+// The keymap moved to `keymap.ts` in phase 16; `bindingEntries` is still read from here.
+export { bindingEntries, type BindingEntry } from './keymap.js'
 
 // ---------------------------------------------------------------------------
 // The config itself
@@ -284,13 +288,36 @@ export interface ThemeConfig {
  */
 export type ThemeName = string
 
+/** herdr's `[[keys.command]]`: a key that runs a command (`CommandKeybindConfig`). */
+export interface CustomCommandConfig {
+  /** herdr's key notation, one or several; empty means it has no key (still invocable). */
+  readonly key: readonly string[]
+  readonly command: string
+  /** `shell` runs detached, `pane` in a zoomed split, `popup` likewise until phase 17, `plugin_action` a plugin action id. */
+  readonly type: 'shell' | 'pane' | 'popup' | 'plugin_action'
+  readonly description: string | null
+  /** Popup size: cells, or a percentage string (`"80%"`). */
+  readonly width: number | string | null
+  readonly height: number | string | null
+}
+
 export interface KeysConfig {
-  /** The chord that arms prefix bindings. */
-  readonly prefix: string
-  /** Chord -> command, fired only after the prefix. */
+  /** The key(s) that arm prefix bindings, as written: herdr's `ctrl+b` or our `C-b`. */
+  readonly prefix: string | readonly string[]
+  /** `herdr` (default): herdr's keymap. `tmux`: herdr-ts's bindings before phase 16. */
+  readonly preset: 'herdr' | 'tmux'
+  /** Our `[keys.bindings]`: chord -> command, fired after the prefix; `""` unbinds. */
   readonly prefixBindings: Readonly<Record<string, string>>
-  /** Chord -> command, fired on its own. */
+  /** Our `[keys.direct-bindings]`: chord -> command, fired on its own. */
   readonly directBindings: Readonly<Record<string, string>>
+  /** herdr's `keys.<action>` the user wrote, as written; `[]` means unbound. */
+  readonly actions: Readonly<Record<string, readonly string[]>>
+  /** herdr's legacy `[keys.indexed]` modifier combos. */
+  readonly indexed: { readonly tabs: string; readonly workspaces: string; readonly agents: string }
+  /** herdr's `[[keys.command]]`. */
+  readonly commands: readonly CustomCommandConfig[]
+  /** herdr's `keys.remote_image_paste` (excluded: remote). */
+  readonly remoteImagePaste: string
 }
 
 /**
@@ -411,62 +438,6 @@ export interface Config {
   readonly remoteManageSshConfig: boolean
 }
 
-/**
- * tmux's defaults where tmux has one, because that is what a user's fingers know.
- * `h/j/k/l` for focus and the shifted forms for resize come from herdr.
- */
-export const DEFAULT_PREFIX_BINDINGS: Readonly<Record<string, string>> = {
-  '%': 'pane.split-right',
-  '"': 'pane.split-down',
-  x: 'pane.close',
-  z: 'pane.zoom',
-  h: 'pane.focus-left',
-  j: 'pane.focus-down',
-  k: 'pane.focus-up',
-  l: 'pane.focus-right',
-  o: 'pane.focus-next',
-  Tab: 'pane.focus-next',
-  H: 'pane.resize-left',
-  J: 'pane.resize-down',
-  K: 'pane.resize-up',
-  L: 'pane.resize-right',
-  '{': 'pane.swap-left',
-  '}': 'pane.swap-right',
-  PageUp: 'pane.scroll-up',
-  PageDown: 'pane.scroll-down',
-  End: 'pane.scroll-bottom',
-  c: 'tab.create',
-  // tmux's names: `,` renames the window, `$` renames the session. Closest analogues
-  // here are the tab and the workspace.
-  ',': 'tab.rename',
-  $: 'workspace.rename',
-  // herdr's `prefix+shift+p`. Lowercase `p` is taken by tab.previous, as in tmux.
-  P: 'pane.rename',
-  // herdr advertises `?` for keybinds and settings; this is the settings half.
-  '?': 'client.settings',
-  '&': 'tab.close',
-  n: 'tab.next',
-  p: 'tab.previous',
-  w: 'workspace.create',
-  ')': 'workspace.next',
-  '(': 'workspace.previous',
-  s: 'client.toggle-sidebar',
-  // `g` for git, as in herdr-sidebar's Source Control view.
-  g: 'client.source-control',
-  e: 'client.explorer',
-  // `f` for find, the third of the sidebar's views. herdr-sidebar reaches it with
-  // Ctrl+F, which is also bound — but only inside the panel, where it is not a key
-  // the shell behind it wanted.
-  f: 'client.search',
-  d: 'client.detach',
-  // `D` for diff. Uppercase because lowercase `d` is detach, as in tmux, and the two
-  // are not close enough in meaning for a near-miss to be forgiving.
-  D: 'client.changes',
-  q: 'client.quit',
-  r: 'client.repaint',
-  R: 'client.reload-config',
-  'C-b': 'client.send-prefix'
-}
 
 /** herdr's `[ui.sound.agents]` keys, in its order. */
 /** Our detected agent names that herdr spells differently as `ui.sound.agents` keys. */
@@ -575,7 +546,16 @@ export const DEFAULT_CONFIG: Config = {
     agentBlocked: 1,
     agentDone: 2
   },
-  keys: { prefix: 'C-b', prefixBindings: DEFAULT_PREFIX_BINDINGS, directBindings: {} },
+  keys: {
+    prefix: 'C-b',
+    preset: 'herdr',
+    prefixBindings: {},
+    directBindings: {},
+    actions: {},
+    indexed: { tabs: '', workspaces: '', agents: '' },
+    commands: [],
+    remoteImagePaste: 'ctrl+v'
+  },
   onboarding: null,
   themeSelect: { autoSwitch: false, darkName: null, lightName: null, custom: {}, customLight: {}, customDark: {} },
   terminal: { shellMode: 'auto', newCwd: 'follow', kittyGraphics: null },
@@ -632,7 +612,12 @@ type Scalar =
       readonly whenFalse: string
     }
   | { readonly kind: 'integer'; readonly min?: number; readonly max?: number }
-  | { readonly kind: 'chord' }
+  /** `keys.prefix`: one key or a list, herdr's notation or ours. */
+  | { readonly kind: 'prefix' }
+  /** A herdr `keys.<action>`: one binding or a list; checked in full by `resolveKeymap`. */
+  | { readonly kind: 'herdr-binding' }
+  /** herdr's `[[keys.command]]`. */
+  | { readonly kind: 'custom-commands' }
   /** A boolean that may be left unset (`null`). */
   | { readonly kind: 'optional-boolean' }
   /** A list of strings. */
@@ -688,6 +673,9 @@ const TOAST_HERDR_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-r
 const TOAST_CLIPBOARD_POSITIONS = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
 const NO_TOAST_SURFACE = 'phase 17: no in-app toast surface yet'
 const NO_MOUSE_SELECTION = 'phase 17: no mouse text selection yet'
+const NO_WORKTREE_DIALOG = 'phase 17: no worktree dialogs yet'
+const NO_NAVIGATE_MODE = 'phase 17: no navigate mode yet'
+const HB: Scalar = { kind: 'herdr-binding' }
 
 /**
  * Every key, one per line (`scripts/herdr-parity.mjs` reads this table as text).
@@ -878,9 +866,73 @@ const FIELDS: readonly FieldSpec[] = [
   f('sound.agent-blocked', B, ['sound', 'agentBlocked']),
 
   // ---- keys (the keymap: phase 16, second half) --------------------------------------
-  f('keys.prefix', { kind: 'chord' }, ['keys', 'prefix']),
+  f('keys.prefix', { kind: 'prefix' }, ['keys', 'prefix']),
+  f('keys.preset', E(['herdr', 'tmux']), ['keys', 'preset']),
   f('keys.bindings', { kind: 'bindings' }, ['keys', 'prefixBindings']),
-  f('keys.direct-bindings', { kind: 'bindings' }, ['keys', 'directBindings'])
+  f('keys.direct-bindings', { kind: 'bindings' }, ['keys', 'directBindings']),
+  f('keys.help', HB, ['keys', 'actions', 'help']),
+  f('keys.settings', HB, ['keys', 'actions', 'settings']),
+  f('keys.new_workspace', HB, ['keys', 'actions', 'new_workspace']),
+  f('keys.new_worktree', HB, ['keys', 'actions', 'new_worktree'], { parsed: NO_WORKTREE_DIALOG }),
+  f('keys.open_worktree', HB, ['keys', 'actions', 'open_worktree'], { parsed: NO_WORKTREE_DIALOG }),
+  f('keys.remove_worktree', HB, ['keys', 'actions', 'remove_worktree'], { parsed: NO_WORKTREE_DIALOG }),
+  f('keys.rename_workspace', HB, ['keys', 'actions', 'rename_workspace']),
+  f('keys.close_workspace', HB, ['keys', 'actions', 'close_workspace']),
+  f('keys.workspace_picker', HB, ['keys', 'actions', 'workspace_picker'], { parsed: 'phase 17: no workspace picker yet' }),
+  f('keys.goto', HB, ['keys', 'actions', 'goto'], { parsed: 'phase 17: no Go To navigator yet' }),
+  f('keys.navigate_workspace_up', HB, ['keys', 'actions', 'navigate_workspace_up'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_workspace_down', HB, ['keys', 'actions', 'navigate_workspace_down'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_pane_left', HB, ['keys', 'actions', 'navigate_pane_left'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_pane_down', HB, ['keys', 'actions', 'navigate_pane_down'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_pane_up', HB, ['keys', 'actions', 'navigate_pane_up'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_pane_right', HB, ['keys', 'actions', 'navigate_pane_right'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.detach', HB, ['keys', 'actions', 'detach']),
+  f('keys.reload_config', HB, ['keys', 'actions', 'reload_config']),
+  f('keys.open_notification_target', HB, ['keys', 'actions', 'open_notification_target']),
+  f('keys.previous_workspace', HB, ['keys', 'actions', 'previous_workspace']),
+  f('keys.next_workspace', HB, ['keys', 'actions', 'next_workspace']),
+  f('keys.previous_agent', HB, ['keys', 'actions', 'previous_agent']),
+  f('keys.next_agent', HB, ['keys', 'actions', 'next_agent']),
+  f('keys.focus_agent', HB, ['keys', 'actions', 'focus_agent']),
+  f('keys.remote_image_paste', S, ['keys', 'remoteImagePaste'], { parsed: 'excluded: remote' }),
+  f('keys.new_tab', HB, ['keys', 'actions', 'new_tab']),
+  f('keys.rename_tab', HB, ['keys', 'actions', 'rename_tab']),
+  f('keys.previous_tab', HB, ['keys', 'actions', 'previous_tab']),
+  f('keys.next_tab', HB, ['keys', 'actions', 'next_tab']),
+  f('keys.move_tab_previous', HB, ['keys', 'actions', 'move_tab_previous']),
+  f('keys.move_tab_next', HB, ['keys', 'actions', 'move_tab_next']),
+  f('keys.switch_tab', HB, ['keys', 'actions', 'switch_tab']),
+  f('keys.switch_workspace', HB, ['keys', 'actions', 'switch_workspace']),
+  f('keys.close_tab', HB, ['keys', 'actions', 'close_tab']),
+  f('keys.rename_pane', HB, ['keys', 'actions', 'rename_pane']),
+  f('keys.edit_scrollback', HB, ['keys', 'actions', 'edit_scrollback']),
+  f('keys.clear_pane', HB, ['keys', 'actions', 'clear_pane']),
+  f('keys.copy_mode', HB, ['keys', 'actions', 'copy_mode'], { parsed: 'phase 17: no copy mode yet' }),
+  f('keys.focus_pane_left', HB, ['keys', 'actions', 'focus_pane_left']),
+  f('keys.focus_pane_down', HB, ['keys', 'actions', 'focus_pane_down']),
+  f('keys.focus_pane_up', HB, ['keys', 'actions', 'focus_pane_up']),
+  f('keys.focus_pane_right', HB, ['keys', 'actions', 'focus_pane_right']),
+  f('keys.swap_pane_left', HB, ['keys', 'actions', 'swap_pane_left']),
+  f('keys.swap_pane_down', HB, ['keys', 'actions', 'swap_pane_down']),
+  f('keys.swap_pane_up', HB, ['keys', 'actions', 'swap_pane_up']),
+  f('keys.swap_pane_right', HB, ['keys', 'actions', 'swap_pane_right']),
+  f('keys.cycle_pane_next', HB, ['keys', 'actions', 'cycle_pane_next']),
+  f('keys.cycle_pane_previous', HB, ['keys', 'actions', 'cycle_pane_previous']),
+  f('keys.last_pane', HB, ['keys', 'actions', 'last_pane']),
+  f('keys.split_vertical', HB, ['keys', 'actions', 'split_vertical']),
+  f('keys.split_horizontal', HB, ['keys', 'actions', 'split_horizontal']),
+  f('keys.close_pane', HB, ['keys', 'actions', 'close_pane']),
+  f('keys.zoom', HB, ['keys', 'actions', 'zoom'], { aliases: ['keys.fullscreen'] }),
+  f('keys.resize_mode', HB, ['keys', 'actions', 'resize_mode'], { parsed: 'phase 17: no resize mode yet' }),
+  f('keys.resize_pane_left', HB, ['keys', 'actions', 'resize_pane_left']),
+  f('keys.resize_pane_down', HB, ['keys', 'actions', 'resize_pane_down']),
+  f('keys.resize_pane_up', HB, ['keys', 'actions', 'resize_pane_up']),
+  f('keys.resize_pane_right', HB, ['keys', 'actions', 'resize_pane_right']),
+  f('keys.toggle_sidebar', HB, ['keys', 'actions', 'toggle_sidebar']),
+  f('keys.indexed.tabs', S, ['keys', 'indexed', 'tabs']),
+  f('keys.indexed.workspaces', S, ['keys', 'indexed', 'workspaces']),
+  f('keys.indexed.agents', S, ['keys', 'indexed', 'agents']),
+  f('keys.command', { kind: 'custom-commands' }, ['keys', 'commands'])
 ]
 
 /** herdr's legacy `ui.toast.enabled`: used only when `delivery` is not written. */
@@ -989,6 +1041,7 @@ export function validateConfig(input: unknown): ValidatedConfig {
   walk(config, input, '', problems)
   delete (config['toast'] as Record<string, unknown>)['__deliveryWritten']
   problems.push(...configDiagnostics(config as unknown as Config))
+  problems.push(...resolveKeymap(config as unknown as Config).problems)
   return { config: config as unknown as Config, problems }
 }
 
@@ -1087,9 +1140,24 @@ function coerce(config: Record<string, unknown>, path: string, field: FieldSpec,
       }
       return value
     }
-    case 'chord':
-      if (typeof raw !== 'string' || !looksLikeChord(raw)) return fail(problems, 'bad-chord', path, `\`${path}\` must be a chord such as "C-b"`)
-      return raw
+    case 'prefix': {
+      const values = typeof raw === 'string' ? [raw] : Array.isArray(raw) && raw.every((entry) => typeof entry === 'string') ? (raw as string[]) : null
+      if (values === null) return fail(problems, 'wrong-type', path, `\`${path}\` must be a key or a list of keys`)
+      // herdr's `parse_prefix_keys`: unreadable entries are dropped; none left keeps ctrl+b.
+      const readable = values.filter((value) => {
+        if (prefixChord(value.trim()) !== null) return true
+        problems.push({ kind: 'bad-chord', path, message: `invalid keybinding: keys.prefix = ${JSON.stringify(value)}; ignoring prefix` })
+        return false
+      })
+      if (readable.length === 0) return fail(problems, 'bad-chord', path, 'invalid keybinding: keys.prefix; using fallback ctrl+b')
+      return typeof raw === 'string' ? raw : readable
+    }
+    case 'herdr-binding':
+      if (typeof raw === 'string') return raw.trim().length === 0 ? [] : [raw]
+      if (Array.isArray(raw) && raw.every((entry) => typeof entry === 'string')) return (raw as string[]).filter((entry) => entry.trim().length > 0)
+      return fail(problems, 'wrong-type', path, `\`${path}\` must be a key binding or a list of them`)
+    case 'custom-commands':
+      return customCommandsValue(path, raw, problems)
     case 'integer': {
       if (typeof raw !== 'number' || !Number.isFinite(raw)) return fail(problems, 'wrong-type', path, `\`${path}\` must be a number`)
       const value = Math.trunc(raw)
@@ -1243,8 +1311,9 @@ function bindingsValue(
   problems: ConfigProblem[]
 ): Record<string, string> | undefined {
   if (!isRecord(raw)) return fail(problems, 'wrong-type', path, `\`${path}\` must be a table of chord = command`)
-  // A user's bindings table *replaces* nothing and *adds* to the defaults, so a config
-  // that binds one extra key keeps `prefix %`. Unbinding is `chord = ""`.
+  // A user's bindings table *replaces* nothing and *adds* to the preset's, so a config
+  // that binds one extra key keeps the rest. Unbinding is `chord = ""`, kept as written:
+  // `resolveKeymap` holds the chord against the preset's default.
   const merged: Record<string, string> = { ...current }
   for (const [chord, command] of Object.entries(raw)) {
     const entryPath = `${path}."${chord}"`
@@ -1257,7 +1326,7 @@ function bindingsValue(
       continue
     }
     if (command.length === 0) {
-      delete merged[chord]
+      merged[chord] = ''
       continue
     }
     if (!isCommandName(command)) {
@@ -1267,6 +1336,75 @@ function bindingsValue(
     merged[chord] = command
   }
   return merged
+}
+
+/** herdr's `CommandKeybindConfig` fields. */
+const CUSTOM_COMMAND_FIELDS = ['key', 'command', 'type', 'description', 'width', 'height']
+const CUSTOM_COMMAND_TYPES = ['shell', 'pane', 'popup', 'plugin_action'] as const
+
+/** herdr's `PopupSize`: cells (a number), or a percentage string 1%..100%. */
+function popupSizeValue(raw: unknown): number | string | null | { error: string } {
+  if (raw === undefined || raw === null) return null
+  if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= 65535) return raw
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim()
+    if (!trimmed.endsWith('%')) return { error: 'string sizes must be percentages like 80%; use a number for cells' }
+    const percent = Number(trimmed.slice(0, -1))
+    if (!Number.isInteger(percent)) return { error: 'must be a number of cells or a percentage like 80%' }
+    if (percent < 1 || percent > 100) return { error: 'percentage must be between 1% and 100%' }
+    return trimmed
+  }
+  return { error: 'must be a number of cells or a percentage like 80%' }
+}
+
+/** herdr's `[[keys.command]]` entries, each checked field by field. */
+function customCommandsValue(path: string, raw: unknown, problems: ConfigProblem[]): CustomCommandConfig[] | undefined {
+  if (!Array.isArray(raw) || !raw.every(isRecord)) return fail(problems, 'wrong-type', path, `\`${path}\` must be an array of tables ([[keys.command]])`)
+  const out: CustomCommandConfig[] = []
+  raw.forEach((entry, index) => {
+    const at = `${path}.${index}`
+    for (const key of Object.keys(entry)) {
+      if (!CUSTOM_COMMAND_FIELDS.includes(key)) problems.push({ kind: 'unknown-key', path: `${at}.${key}`, message: `unknown config key ${at}.${key}; ignoring key` })
+    }
+    const keyRaw = entry['key']
+    const key = keyRaw === undefined ? [] : typeof keyRaw === 'string' ? [keyRaw] : Array.isArray(keyRaw) && keyRaw.every((value) => typeof value === 'string') ? (keyRaw as string[]) : null
+    if (key === null) {
+      problems.push({ kind: 'wrong-type', path: `${at}.key`, message: `\`${at}.key\` must be a key binding or a list of them` })
+      return
+    }
+    const command = entry['command'] ?? ''
+    if (typeof command !== 'string') {
+      problems.push({ kind: 'wrong-type', path: `${at}.command`, message: `\`${at}.command\` must be a string` })
+      return
+    }
+    const type = entry['type'] ?? 'shell'
+    if (typeof type !== 'string' || !(CUSTOM_COMMAND_TYPES as readonly string[]).includes(type)) {
+      problems.push({ kind: 'bad-value', path: `${at}.type`, message: `\`${at}.type\` must be one of ${CUSTOM_COMMAND_TYPES.map((value) => `"${value}"`).join(', ')}` })
+      return
+    }
+    const description = entry['description'] ?? null
+    if (description !== null && typeof description !== 'string') {
+      problems.push({ kind: 'wrong-type', path: `${at}.description`, message: `\`${at}.description\` must be a string` })
+      return
+    }
+    const width = popupSizeValue(entry['width'])
+    const height = popupSizeValue(entry['height'])
+    for (const [name, size] of [['width', width], ['height', height]] as const) {
+      if (size !== null && typeof size === 'object') {
+        problems.push({ kind: 'bad-value', path: `${at}.${name}`, message: `${at}.${name} ${size.error}` })
+        return
+      }
+    }
+    out.push({
+      key: key.filter((value) => value.trim().length > 0),
+      command,
+      type: type as CustomCommandConfig['type'],
+      description,
+      width: width as number | string | null,
+      height: height as number | string | null
+    })
+  })
+  return out
 }
 
 /** herdr's theme names and their aliases (`canonical_theme_name`). */
@@ -1403,28 +1541,5 @@ export function configKeys(): string[] {
 export function parsedOnlyKeys(): Record<string, string> {
   const out: Record<string, string> = {}
   for (const field of FIELDS) if (field.parsed !== undefined) out[field.key] = field.parsed
-  return out
-}
-
-/**
- * Bindings flattened for the client to install.
- *
- * `dispatch` is what `@leap-chorus/input`'s `KeybindingTable` wants, and keeping the shape
- * here means the client's wiring is three lines rather than a fold over two tables.
- */
-export interface BindingEntry {
-  readonly chord: string
-  readonly dispatch: 'prefix' | 'direct'
-  readonly command: string
-}
-
-export function bindingEntries(config: Config): BindingEntry[] {
-  const out: BindingEntry[] = []
-  for (const [chord, command] of Object.entries(config.keys.directBindings)) {
-    out.push({ chord, dispatch: 'direct', command })
-  }
-  for (const [chord, command] of Object.entries(config.keys.prefixBindings)) {
-    out.push({ chord, dispatch: 'prefix', command })
-  }
   return out
 }

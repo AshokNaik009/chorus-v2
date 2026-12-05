@@ -155,6 +155,13 @@ export class HerdrApiServer {
     }
   }
 
+  /** Run one herdr method in-process, for our own protocol's `command.invoke` and `pane.clear`. */
+  async call(method: string, params: Record<string, unknown>): Promise<unknown> {
+    const handler = METHODS[method]
+    if (handler === undefined) throw new Error(`unknown method: ${method}`)
+    return handler(this.context, params, `internal:${method}`)
+  }
+
   private reply(socket: Socket, response: unknown): void {
     if (!socket.destroyed) socket.write(encodeFrame(response))
   }

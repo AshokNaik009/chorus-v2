@@ -119,6 +119,26 @@ const aliasKeys = new Map()
   }
 }
 
+// A keybinding row is done only when its key reaches a handler: the action's command in
+// HERDR_KEY_ACTIONS (packages/core/src/keymap.ts) must have a \`case\` in the client's
+// runCommand / runIndexedCommand (packages/client/src/app.ts). An action with no command
+// (a phase 17 surface) must be marked parsed in FIELDS.
+const keymapSource = read(join(repo, 'packages', 'core', 'src', 'keymap.ts'))
+const appSource = read(join(repo, 'packages', 'client', 'src', 'app.ts'))
+const handled = new Set([...appSource.matchAll(/^\s+case '([a-z.-]+)':/gm)].map((m) => m[1]))
+const keyCommand = new Map()
+for (const m of keymapSource.matchAll(/^\s{2}([a-z_]+): \{ defaults: \[[^\]]*\], command: (?:null|'([^']+)')/gm)) keyCommand.set(`keys.${m[1]}`, m[2] ?? null)
+keyCommand.set('keys.indexed.tabs', 'tab.switch')
+keyCommand.set('keys.indexed.workspaces', 'workspace.switch')
+keyCommand.set('keys.indexed.agents', 'agent.focus')
+keyCommand.set('keys.command', 'custom.command')
+const keyUnhandled = (key) => {
+  if (!keyCommand.has(key)) return null
+  const command = keyCommand.get(key)
+  if (command === null) return parsedKeys.has(key) ? null : 'no herdr-ts surface, and not marked parsed'
+  return handled.has(command) ? null : `\`${command}\` has no handler in the client`
+}
+
 // ---- compare ----------------------------------------------------------------------
 const tally = (rows) => {
   const inScope = rows.filter((r) => r.status !== 'excluded')
@@ -136,6 +156,12 @@ const eventRows = herdrEvents.map((name) => ({ name, ...status(tsEvents.has(name
 const keyRows = herdrKeys.map((k) => {
   const row = { name: k.key, section: k.section, ...status(tsKeys.has(k.key), k.key, k.section, /^windows only/i.test(k.description ?? '') ? 'Windows only' : '') }
   if (row.status === 'done' && parsedKeys.has(k.key)) return { ...row, status: 'parsed', note: parsedKeys.get(k.key) }
+  const unhandled = row.status === 'done' ? keyUnhandled(k.key) : null
+  if (unhandled !== null) return { ...row, status: 'missing', note: unhandled }
+  if (row.status === 'done' && keyCommand.get(k.key)) {
+    const alias = aliasKeys.has(k.key) ? `; alias: ${aliasKeys.get(k.key).map((a) => `\`${a}\``).join(', ')}` : ''
+    return { ...row, note: `\`${keyCommand.get(k.key)}\`${alias}` }
+  }
   if (row.status === 'done' && aliasKeys.has(k.key)) return { ...row, note: `alias: ${aliasKeys.get(k.key).map((a) => `\`${a}\``).join(', ')}` }
   return row
 })
@@ -194,7 +220,8 @@ yet (the note says why, or which phase brings it). They are in the denominator a
 in *Done*.
 
 Not yet measured here: agent manifests and integrations, modes and overlays. Those
-land with phases 17–18. Keybinding entries are the \`keys.*\` rows below.
+land with phases 17–18. Keybinding entries are the \`keys.*\` rows below: one is done only
+when its key reaches a client handler (the note names the herdr-ts command it runs).
 
 ## Socket API methods
 
@@ -224,7 +251,7 @@ ${table(keyRows, true)}
 
 ## herdr-ts only
 
-Kept, not counted. Config keys here are not in herdr's config reference (two are herdr legacy keys it still reads); aliases of herdr keys are
+Kept, not counted. Config keys here are not in herdr's config reference (three are herdr's own: two legacy keys it still reads, and \`[[keys.command]]\`, which its reference documents elsewhere); aliases of herdr keys are
 noted on the herdr key's row instead.
 
 - Methods: ${tsOnlyMethods.map((m) => `\`${m}\``).join(', ')}

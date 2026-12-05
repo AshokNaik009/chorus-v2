@@ -16,15 +16,16 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 100 | 205 | 49% | 6 | 44 |
-| **All** | **321** | **427** | **75%** | | |
+| Config keys | 148 | 205 | 72% | 6 | 57 |
+| **All** | **369** | **427** | **86%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
 in *Done*.
 
 Not yet measured here: agent manifests and integrations, modes and overlays. Those
-land with phases 17–18. Keybinding entries are the `keys.*` rows below.
+land with phases 17–18. Keybinding entries are the `keys.*` rows below: one is done only
+when its key reaches a client handler (the note names the herdr-ts command it runs).
 
 ## Socket API methods
 
@@ -358,68 +359,68 @@ load as aliases of the herdr key they match (noted on its row).
 | Updates | `update.version_check` | parsed | phase 21: no background version check |
 | Updates | `update.manifest_check` | parsed | phase 18: no remote agent-manifest feed |
 | Keybindings | `keys.prefix` | **done** |  |
-| Keybindings | `keys.help` | — |  |
-| Keybindings | `keys.settings` | — |  |
-| Keybindings | `keys.new_workspace` | — |  |
-| Keybindings | `keys.new_worktree` | — |  |
-| Keybindings | `keys.open_worktree` | — |  |
-| Keybindings | `keys.remove_worktree` | — |  |
-| Keybindings | `keys.rename_workspace` | — |  |
-| Keybindings | `keys.close_workspace` | — |  |
-| Keybindings | `keys.workspace_picker` | — |  |
-| Keybindings | `keys.goto` | — |  |
-| Keybindings | `keys.navigate_workspace_up` | — |  |
-| Keybindings | `keys.navigate_workspace_down` | — |  |
-| Keybindings | `keys.navigate_pane_left` | — |  |
-| Keybindings | `keys.navigate_pane_down` | — |  |
-| Keybindings | `keys.navigate_pane_up` | — |  |
-| Keybindings | `keys.navigate_pane_right` | — |  |
-| Keybindings | `keys.detach` | — |  |
-| Keybindings | `keys.reload_config` | — |  |
-| Keybindings | `keys.open_notification_target` | — |  |
-| Keybindings | `keys.previous_workspace` | — |  |
-| Keybindings | `keys.next_workspace` | — |  |
-| Keybindings | `keys.previous_agent` | — |  |
-| Keybindings | `keys.next_agent` | — |  |
-| Keybindings | `keys.focus_agent` | — |  |
+| Keybindings | `keys.help` | **done** | `client.settings` |
+| Keybindings | `keys.settings` | **done** | `client.settings` |
+| Keybindings | `keys.new_workspace` | **done** | `workspace.create` |
+| Keybindings | `keys.new_worktree` | parsed | phase 17: no worktree dialogs yet |
+| Keybindings | `keys.open_worktree` | parsed | phase 17: no worktree dialogs yet |
+| Keybindings | `keys.remove_worktree` | parsed | phase 17: no worktree dialogs yet |
+| Keybindings | `keys.rename_workspace` | **done** | `workspace.rename` |
+| Keybindings | `keys.close_workspace` | **done** | `workspace.close` |
+| Keybindings | `keys.workspace_picker` | parsed | phase 17: no workspace picker yet |
+| Keybindings | `keys.goto` | parsed | phase 17: no Go To navigator yet |
+| Keybindings | `keys.navigate_workspace_up` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_workspace_down` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_pane_left` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_pane_down` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_pane_up` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_pane_right` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.detach` | **done** | `client.detach` |
+| Keybindings | `keys.reload_config` | **done** | `client.reload-config` |
+| Keybindings | `keys.open_notification_target` | **done** | `client.open-notification-target` |
+| Keybindings | `keys.previous_workspace` | **done** | `workspace.previous` |
+| Keybindings | `keys.next_workspace` | **done** | `workspace.next` |
+| Keybindings | `keys.previous_agent` | **done** | `agent.previous` |
+| Keybindings | `keys.next_agent` | **done** | `agent.next` |
+| Keybindings | `keys.focus_agent` | **done** | `agent.focus` |
 | Keybindings | `keys.remote_image_paste` | excluded | remote (phase 6, out of target) |
-| Keybindings | `keys.new_tab` | — |  |
-| Keybindings | `keys.rename_tab` | — |  |
-| Keybindings | `keys.previous_tab` | — |  |
-| Keybindings | `keys.next_tab` | — |  |
-| Keybindings | `keys.move_tab_previous` | — |  |
-| Keybindings | `keys.move_tab_next` | — |  |
-| Keybindings | `keys.switch_tab` | — |  |
-| Keybindings | `keys.switch_workspace` | — |  |
-| Keybindings | `keys.close_tab` | — |  |
-| Keybindings | `keys.rename_pane` | — |  |
-| Keybindings | `keys.edit_scrollback` | — |  |
-| Keybindings | `keys.clear_pane` | — |  |
-| Keybindings | `keys.copy_mode` | — |  |
-| Keybindings | `keys.focus_pane_left` | — |  |
-| Keybindings | `keys.focus_pane_down` | — |  |
-| Keybindings | `keys.focus_pane_up` | — |  |
-| Keybindings | `keys.focus_pane_right` | — |  |
-| Keybindings | `keys.swap_pane_left` | — |  |
-| Keybindings | `keys.swap_pane_down` | — |  |
-| Keybindings | `keys.swap_pane_up` | — |  |
-| Keybindings | `keys.swap_pane_right` | — |  |
-| Keybindings | `keys.cycle_pane_next` | — |  |
-| Keybindings | `keys.cycle_pane_previous` | — |  |
-| Keybindings | `keys.last_pane` | — |  |
-| Keybindings | `keys.split_vertical` | — |  |
-| Keybindings | `keys.split_horizontal` | — |  |
-| Keybindings | `keys.close_pane` | — |  |
-| Keybindings | `keys.zoom` | — |  |
-| Keybindings | `keys.resize_mode` | — |  |
-| Keybindings | `keys.resize_pane_left` | — |  |
-| Keybindings | `keys.resize_pane_down` | — |  |
-| Keybindings | `keys.resize_pane_up` | — |  |
-| Keybindings | `keys.resize_pane_right` | — |  |
-| Keybindings | `keys.toggle_sidebar` | — |  |
-| Keybindings | `keys.indexed.tabs` | — |  |
-| Keybindings | `keys.indexed.workspaces` | — |  |
-| Keybindings | `keys.indexed.agents` | — |  |
+| Keybindings | `keys.new_tab` | **done** | `tab.create` |
+| Keybindings | `keys.rename_tab` | **done** | `tab.rename` |
+| Keybindings | `keys.previous_tab` | **done** | `tab.previous` |
+| Keybindings | `keys.next_tab` | **done** | `tab.next` |
+| Keybindings | `keys.move_tab_previous` | **done** | `tab.move-previous` |
+| Keybindings | `keys.move_tab_next` | **done** | `tab.move-next` |
+| Keybindings | `keys.switch_tab` | **done** | `tab.switch` |
+| Keybindings | `keys.switch_workspace` | **done** | `workspace.switch` |
+| Keybindings | `keys.close_tab` | **done** | `tab.close` |
+| Keybindings | `keys.rename_pane` | **done** | `pane.rename` |
+| Keybindings | `keys.edit_scrollback` | **done** | `pane.edit-scrollback` |
+| Keybindings | `keys.clear_pane` | **done** | `pane.clear` |
+| Keybindings | `keys.copy_mode` | parsed | phase 17: no copy mode yet |
+| Keybindings | `keys.focus_pane_left` | **done** | `pane.focus-left` |
+| Keybindings | `keys.focus_pane_down` | **done** | `pane.focus-down` |
+| Keybindings | `keys.focus_pane_up` | **done** | `pane.focus-up` |
+| Keybindings | `keys.focus_pane_right` | **done** | `pane.focus-right` |
+| Keybindings | `keys.swap_pane_left` | **done** | `pane.swap-left` |
+| Keybindings | `keys.swap_pane_down` | **done** | `pane.swap-down` |
+| Keybindings | `keys.swap_pane_up` | **done** | `pane.swap-up` |
+| Keybindings | `keys.swap_pane_right` | **done** | `pane.swap-right` |
+| Keybindings | `keys.cycle_pane_next` | **done** | `pane.focus-next` |
+| Keybindings | `keys.cycle_pane_previous` | **done** | `pane.focus-previous` |
+| Keybindings | `keys.last_pane` | **done** | `pane.focus-last` |
+| Keybindings | `keys.split_vertical` | **done** | `pane.split-right` |
+| Keybindings | `keys.split_horizontal` | **done** | `pane.split-down` |
+| Keybindings | `keys.close_pane` | **done** | `pane.close` |
+| Keybindings | `keys.zoom` | **done** | `pane.zoom`; alias: `keys.fullscreen` |
+| Keybindings | `keys.resize_mode` | parsed | phase 17: no resize mode yet |
+| Keybindings | `keys.resize_pane_left` | **done** | `pane.resize-left` |
+| Keybindings | `keys.resize_pane_down` | **done** | `pane.resize-down` |
+| Keybindings | `keys.resize_pane_up` | **done** | `pane.resize-up` |
+| Keybindings | `keys.resize_pane_right` | **done** | `pane.resize-right` |
+| Keybindings | `keys.toggle_sidebar` | **done** | `client.collapse-sidebar` |
+| Keybindings | `keys.indexed.tabs` | **done** | `tab.switch` |
+| Keybindings | `keys.indexed.workspaces` | **done** | `workspace.switch` |
+| Keybindings | `keys.indexed.agents` | **done** | `agent.focus` |
 | UI and sidebar | `ui.sidebar_width` | **done** | alias: `ui.sidebar-width` |
 | UI and sidebar | `ui.sidebar_min_width` | **done** |  |
 | UI and sidebar | `ui.sidebar_max_width` | **done** |  |
@@ -499,8 +500,8 @@ load as aliases of the herdr key they match (noted on its row).
 
 ## herdr-ts only
 
-Kept, not counted. Config keys here are not in herdr's config reference (two are herdr legacy keys it still reads); aliases of herdr keys are
+Kept, not counted. Config keys here are not in herdr's config reference (three are herdr's own: two legacy keys it still reads, and `[[keys.command]]`, which its reference documents elsewhere); aliases of herdr keys are
 noted on the herdr key's row instead.
 
-- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
-- Config keys: `general.cwd`, `general.mouse-hover`, `general.scroll-step`, `general.scrollback`, `keys.bindings`, `keys.direct-bindings`, `sidebar.ai-commit`, `sidebar.dock`, `sidebar.follow-pane`, `sidebar.git-footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open-with`, `sidebar.preview`, `sidebar.remember-view`, `sound.agent-blocked`, `sound.agent-done`, `theme.agent-blocked`, `theme.agent-done`, `theme.agent-idle`, `theme.agent-working`, `theme.focus-border`, `theme.idle-border`, `theme.pane-title`, `theme.sidebar-active-bg`, `theme.sidebar-active-fg`, `theme.sidebar-bg`, `theme.sidebar-fg`, `theme.status-bg`, `theme.status-fg`, `theme.tab-active-bg`, `theme.tab-active-fg`, `theme.tab-idle-bg`, `theme.tab-idle-fg`, `ui.agent_panel_scope`, `ui.pane-borders`, `ui.pane-buttons`, `ui.sidebar`, `ui.status-bar`, `ui.tab-bar`, `ui.toast.enabled`
+- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `command.manifest`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
+- Config keys: `general.cwd`, `general.mouse-hover`, `general.scroll-step`, `general.scrollback`, `keys.bindings`, `keys.command`, `keys.direct-bindings`, `keys.preset`, `sidebar.ai-commit`, `sidebar.dock`, `sidebar.follow-pane`, `sidebar.git-footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open-with`, `sidebar.preview`, `sidebar.remember-view`, `sound.agent-blocked`, `sound.agent-done`, `theme.agent-blocked`, `theme.agent-done`, `theme.agent-idle`, `theme.agent-working`, `theme.focus-border`, `theme.idle-border`, `theme.pane-title`, `theme.sidebar-active-bg`, `theme.sidebar-active-fg`, `theme.sidebar-bg`, `theme.sidebar-fg`, `theme.status-bg`, `theme.status-fg`, `theme.tab-active-bg`, `theme.tab-active-fg`, `theme.tab-idle-bg`, `theme.tab-idle-fg`, `ui.agent_panel_scope`, `ui.pane-borders`, `ui.pane-buttons`, `ui.sidebar`, `ui.status-bar`, `ui.tab-bar`, `ui.toast.enabled`

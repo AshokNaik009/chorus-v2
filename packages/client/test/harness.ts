@@ -87,6 +87,13 @@ export interface HarnessOptions {
  */
 export const PLAIN_UI_CONFIG = '[ui]\nsidebar = false\ntab-bar = false\npane-borders = "plain"\n'
 
+/** Add `preset = "tmux"` to a config's `[keys]` table, creating the table if it has none. */
+export function withTmuxPreset(source: string): string {
+  if (/^\s*preset\s*=/mu.test(source)) return source
+  if (/^\[keys\]\s*$/mu.test(source)) return source.replace(/^\[keys\]\s*$/mu, '[keys]\npreset = "tmux"')
+  return `${source}\n[keys]\npreset = "tmux"\n`
+}
+
 export class TuiHarness {
   /** Everything the client has written to its terminal, unparsed. */
   raw = ''
@@ -112,13 +119,12 @@ export class TuiHarness {
     // Short prefix: the endpoint path has a sun_path budget (see daemon/src/paths.ts).
     const dataRoot = mkdtempSync(join(tmpdir(), 'hrt-'))
     const paths = resolveDaemonPaths({ dataRoot })
-    const configEnv: Record<string, string> = {}
-    let configPath: string | null = null
-    if (options.config !== undefined) {
-      configPath = join(dataRoot, 'config.toml')
-      writeFileSync(configPath, options.config)
-      configEnv['LEAP_CHORUS_CONFIG'] = configPath
-    }
+    // Every harness runs `keys.preset = "tmux"`: these tests drive the bindings herdr-ts
+    // shipped before phase 16 made herdr's keymap the default. The file is always
+    // written so the user's own config is never what a test reads.
+    const configPath = join(dataRoot, 'config.toml')
+    writeFileSync(configPath, withTmuxPreset(options.config ?? ''))
+    const configEnv: Record<string, string> = { LEAP_CHORUS_CONFIG: configPath }
     const daemonPid = spawnDetachedDaemon({
       paths,
       env: { ...process.env, ...configEnv, ...(options.env ?? {}) }
@@ -145,7 +151,7 @@ export class TuiHarness {
 
     const emulator = new PaneEmulator({ cols, rows, scrollback: 200 })
     const harness = new TuiHarness(term, dataRoot, paths, daemonPid, emulator, cols, rows)
-    harness.configPath = configPath
+    harness.configPath = options.config === undefined ? null : configPath
 
     term.onData((chunk) => {
       harness.raw += chunk
@@ -186,7 +192,7 @@ export class TuiHarness {
   /** Replace the config file's contents. The client only sees it on a reload. */
   rewriteConfig(source: string): void {
     if (this.configPath === null) throw new Error('this harness was started without a config')
-    writeFileSync(this.configPath, source)
+    writeFileSync(this.configPath, withTmuxPreset(source))
   }
 
   get size(): { cols: number; rows: number } {

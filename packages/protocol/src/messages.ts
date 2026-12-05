@@ -484,6 +484,36 @@ export interface AgentMethodMap {
   'plugin.list': { params: PluginListParams; result: PluginListResult }
   'plugin.pane.open': { params: PluginPaneOpenParams; result: PluginPaneOpenResult }
   'plugin.action.invoke': { params: PluginActionInvokeParams; result: PluginActionInvokeResult }
+
+  /** herdr's `pane.clear` for the client's `clear_pane` key. */
+  'pane.clear': { params: PaneTargetParams; result: OkResult }
+  /** herdr's client-shell command manifest: one id per `[[keys.command]]`, reissued on reload. */
+  'command.manifest': { params: Record<string, never>; result: CommandManifestResult }
+  /** herdr's `command.invoke`, in herdr's params (`command_id`, optional `pane_id` …). */
+  'command.invoke': { params: CommandInvokeParams; result: OkResult }
+}
+
+/** herdr's `ClientShellCommand`. */
+export interface ClientShellCommand {
+  readonly command_id: string
+  readonly binding_label: string
+  readonly binding_labels: readonly string[]
+  readonly action: 'shell' | 'pane' | 'popup' | 'plugin_action'
+  readonly description?: string
+  /** herdr-ts: the entry's index in `keys.command`, which the client's keymap binds by. */
+  readonly index: number
+}
+
+export interface CommandManifestResult {
+  readonly commands: readonly ClientShellCommand[]
+}
+
+/** herdr's `CommandInvokeParams`. */
+export interface CommandInvokeParams {
+  readonly command_id: string
+  readonly workspace_id?: string
+  readonly tab_id?: string
+  readonly pane_id?: string
 }
 
 /** The PHASE-5 methods, as a value, so a test can assert none is missing. */
@@ -523,7 +553,10 @@ export const AGENT_METHODS = [
   'claudeMods.set',
   'plugin.list',
   'plugin.pane.open',
-  'plugin.action.invoke'
+  'plugin.action.invoke',
+  'pane.clear',
+  'command.manifest',
+  'command.invoke'
 ] as const satisfies readonly (keyof AgentMethodMap)[]
 
 /** The 28 PHASE-4 methods, as a value, so a test can assert none is missing. */

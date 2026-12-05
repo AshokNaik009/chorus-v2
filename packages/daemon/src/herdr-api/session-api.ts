@@ -8,8 +8,6 @@
  * daemon is herdr's headless server, and our TUI is its client shell.
  *
  * Gaps, named:
- * - `command.invoke` resolves herdr's custom commands (`[[keys.custom]]`), which the
- *   keymap does not have yet (phase 16), so every id answers `command_not_found`.
  * - `popup.close`, `product_announcement.dismiss` and `release_notes.dismiss` answer as
  *   herdr does with nothing open or current: no popups until phase 17, and no
  *   announcement or release-notes feed (`popup_not_open`, `stale_announcement`,
@@ -221,11 +219,6 @@ export function windowTitle(context: HerdrContext, params: Params, set: boolean)
 
 export function clientShellSurfaceSet(): Result {
   throw fail('connection_local_only', 'client_shell.surface.set is only available through a client shell endpoint')
-}
-
-export function commandInvoke(_: HerdrContext, params: Params): Result {
-  str(params, 'command_id')
-  throw fail('command_not_found', 'custom command manifest is stale; reload configuration')
 }
 
 export function popupClose(): Result {

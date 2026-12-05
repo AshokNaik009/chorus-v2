@@ -21,9 +21,12 @@ function configFrom(document: unknown): Config {
   return validateConfig(document).config
 }
 
+/** The bindings these tests were written against: since phase 16, `keys.preset = "tmux"`. */
+const TMUX = configFrom({ keys: { preset: 'tmux' } })
+
 describe('buildKeymap', () => {
   it('installs every default binding', () => {
-    const keymap = buildKeymap(DEFAULT_CONFIG)
+    const keymap = buildKeymap(TMUX)
     expect(keymap.rejected).toEqual([])
     expect(keymap.table.resolve(key('%'), 'prefix')).toBe('pane.split-right')
     expect(keymap.table.resolve(key('z'), 'prefix')).toBe('pane.zoom')
@@ -32,7 +35,7 @@ describe('buildKeymap', () => {
   })
 
   it('distinguishes a shifted binding from its lowercase twin', () => {
-    const keymap = buildKeymap(DEFAULT_CONFIG)
+    const keymap = buildKeymap(TMUX)
     expect(keymap.table.resolve(key('h'), 'prefix')).toBe('pane.focus-left')
     // `H` is reported as the unshifted codepoint plus Shift, which is what the chord says.
     expect(keymap.table.resolve(key('h', MOD_SHIFT), 'prefix')).toBe('pane.resize-left')
@@ -97,11 +100,11 @@ describe('buildKeymap', () => {
 
 describe('hintFor', () => {
   it('names the keys bound to the commands it is given', () => {
-    expect(hintFor(buildKeymap(DEFAULT_CONFIG), ['pane.split-right', 'pane.zoom'])).toBe('% z')
+    expect(hintFor(buildKeymap(TMUX), ['pane.split-right', 'pane.zoom'])).toBe('% z')
   })
 
   it('skips a command nothing is bound to', () => {
-    const keymap = buildKeymap(configFrom({ keys: { bindings: { z: '' } } }))
+    const keymap = buildKeymap(configFrom({ keys: { preset: 'tmux', bindings: { z: '' } } }))
     expect(hintFor(keymap, ['pane.split-right', 'pane.zoom'])).toBe('%')
   })
 })

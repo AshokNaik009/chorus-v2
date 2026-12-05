@@ -8,13 +8,15 @@
  * `parseChord` then refused.
  */
 
-import { bindingEntries, type Config } from '@leap-chorus/core'
+import { prefixEntries, resolveKeymap, type Config } from '@leap-chorus/core'
 import { KeybindingTable, parseChord, type Chord, type Key } from '@leap-chorus/input'
 
 export interface Keymap {
   readonly table: KeybindingTable<string>
-  /** The chord that arms prefix bindings, or null when the config named an unreadable one. */
+  /** The first chord that arms prefix bindings, or null when the config named an unreadable one. */
   readonly prefix: Chord | null
+  /** Every chord that arms prefix bindings (herdr's `keys.prefix` may list several). */
+  readonly prefixes: readonly Chord[]
   /** Chords the config named that could not be parsed. Shown in the status bar. */
   readonly rejected: readonly string[]
 }
@@ -23,23 +25,32 @@ export function buildKeymap(config: Config): Keymap {
   const table = new KeybindingTable<string>()
   const rejected: string[] = []
 
-  for (const entry of bindingEntries(config)) {
+  const resolved = resolveKeymap(config)
+  for (const entry of resolved.entries) {
     if (!table.bind(entry.chord, entry.dispatch, entry.command)) rejected.push(entry.chord)
   }
-  const prefix = parseChord(config.keys.prefix)
-  if (prefix === null) rejected.push(config.keys.prefix)
+  const prefixes: Chord[] = []
+  for (const chord of resolved.prefixes) {
+    const parsed = parseChord(chord)
+    if (parsed === null) rejected.push(chord)
+    else prefixes.push(parsed)
+  }
+  // A config object built by hand (tests) can name a prefix `core` never validated.
+  if (prefixes.length === 0) for (const entry of prefixEntries(config.keys.prefix)) if (!rejected.includes(entry)) rejected.push(entry)
 
-  return { table, prefix, rejected }
+  return { table, prefix: prefixes[0] ?? null, prefixes, rejected }
 }
 
 /** Does this key press arm the prefix? */
 export function isPrefix(keymap: Keymap, key: Key): boolean {
-  if (keymap.prefix === null) return false
-  if (key.name !== keymap.prefix.name) return false
-  if (keymap.prefix.char !== undefined && key.char !== keymap.prefix.char) return false
-  // Caps Lock and Num Lock describe the keyboard, not the chord; `chordMatches` masks
-  // them out and so must this.
-  return (key.modifiers & 0b1111) === (keymap.prefix.modifiers & 0b1111)
+  return keymap.prefixes.some((prefix) => {
+    if (key.name !== prefix.name) return false
+    if (prefix.char !== undefined && key.char !== prefix.char) return false
+    if (prefix.fn !== undefined && key.fn !== prefix.fn) return false
+    // Caps Lock and Num Lock describe the keyboard, not the chord; `chordMatches` masks
+    // them out and so must this.
+    return (key.modifiers & 0b1111) === (prefix.modifiers & 0b1111)
+  })
 }
 
 /**

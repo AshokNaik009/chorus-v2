@@ -693,11 +693,17 @@ function actionRow(strip: Strip, y: number): number {
 /** herdr's `tab_attention_priority`, with our `done` standing in for an unseen idle. */
 const ATTENTION: Readonly<Record<string, number>> = { blocked: 4, done: 3, working: 2, idle: 1 }
 
-function agentsCard(strip: Strip, state: SessionStateSnapshot, startY: number, hoverEnabled: boolean, sort: 'spaces' | 'priority'): number {
+/** The agents card's rows in the order drawn: herdr's `ordered_agent_pane_ids`, for the agent keys too. */
+export function agentPanelOrder(state: SessionStateSnapshot, sort: 'spaces' | 'priority'): ReturnType<typeof agentEntries> {
   const entries = agentEntries(state)
   // A stable sort, so equal priorities keep workspace order. herdr breaks ties by the
   // most recent state change, which the wire snapshot does not carry.
   if (sort === 'priority') entries.sort((a, b) => (ATTENTION[b.status ?? ''] ?? 0) - (ATTENTION[a.status ?? ''] ?? 0))
+  return entries
+}
+
+function agentsCard(strip: Strip, state: SessionStateSnapshot, startY: number, hoverEnabled: boolean, sort: 'spaces' | 'priority'): number {
+  const entries = agentPanelOrder(state, sort)
   if (entries.length === 0) return startY
   // The gutter between the two cards, in the sidebar's own background rather than in
   // either card's tint — which is what makes them read as two panels and not as one

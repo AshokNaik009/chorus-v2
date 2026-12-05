@@ -92,17 +92,21 @@ describe('validation', () => {
 })
 
 describe('keybindings', () => {
+  // Phase 16: the old defaults are `keys.preset = "tmux"`, and the user's table is kept
+  // as written and layered on the preset by `bindingEntries`.
+  const commandFor = (document: unknown, chord: string): string | undefined =>
+    bindingEntries(validateConfig(document).config).find((entry) => entry.chord === chord && entry.dispatch === 'prefix')?.command
+
   it('a user binding adds to the defaults rather than replacing them', () => {
-    const { config, problems } = validateConfig({ keys: { bindings: { 'C-t': 'tab.create' } } })
+    const { config, problems } = validateConfig({ keys: { preset: 'tmux', bindings: { 'C-t': 'tab.create' } } })
     expect(problems).toEqual([])
     expect(config.keys.prefixBindings['C-t']).toBe('tab.create')
     // `%` still splits.
-    expect(config.keys.prefixBindings['%']).toBe('pane.split-right')
+    expect(commandFor({ keys: { preset: 'tmux', bindings: { 'C-t': 'tab.create' } } }, '%')).toBe('pane.split-right')
   })
 
   it('an empty command unbinds a default', () => {
-    const { config } = validateConfig({ keys: { bindings: { '%': '' } } })
-    expect(config.keys.prefixBindings['%']).toBeUndefined()
+    expect(commandFor({ keys: { preset: 'tmux', bindings: { '%': '' } } }, '%')).toBeUndefined()
   })
 
   it('rebinding a default replaces it', () => {
@@ -129,7 +133,7 @@ describe('keybindings', () => {
   })
 
   it('direct bindings are separate from prefix ones', () => {
-    const { config } = validateConfig({ keys: { 'direct-bindings': { 'C-S-Left': 'pane.focus-left' } } })
+    const { config } = validateConfig({ keys: { preset: 'tmux', 'direct-bindings': { 'C-S-Left': 'pane.focus-left' } } })
     const entries = bindingEntries(config)
     expect(entries.find((entry) => entry.chord === 'C-S-Left')?.dispatch).toBe('direct')
     expect(entries.find((entry) => entry.chord === '%')?.dispatch).toBe('prefix')

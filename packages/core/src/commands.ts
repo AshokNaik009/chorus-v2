@@ -44,6 +44,10 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'pane.scroll-down', summary: 'Scroll the focused pane forward one page', scope: 'session' },
   { name: 'pane.scroll-bottom', summary: 'Return the focused pane to live output', scope: 'session' },
   { name: 'pane.edit-scrollback', summary: 'Open the focused pane scrollback in $EDITOR', scope: 'session' },
+  { name: 'pane.clear', summary: 'Clear the focused pane screen and scrollback', scope: 'session' },
+  { name: 'pane.focus-last', summary: 'Focus the last focused pane across workspaces and tabs', scope: 'session' },
+  { name: 'agent.previous', summary: 'Focus the previous agent shown in the agent panel', scope: 'session' },
+  { name: 'agent.next', summary: 'Focus the next agent shown in the agent panel', scope: 'session' },
   { name: 'tab.create', summary: 'Open a tab in the active workspace', scope: 'session' },
   { name: 'tab.close', summary: 'Close the active tab', scope: 'session' },
   { name: 'tab.next', summary: 'Focus the next tab', scope: 'session' },
@@ -69,6 +73,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'client.reload-config', summary: 'Re-read the config file', scope: 'client' },
   { name: 'client.toggle-sidebar', summary: 'Show or hide the workspace sidebar', scope: 'client' },
   { name: 'client.collapse-sidebar', summary: 'Collapse or expand the sidebar (ui.sidebar_collapsed_mode)', scope: 'client' },
+  { name: 'client.open-notification-target', summary: 'Focus the pane the visible notification is about', scope: 'client' },
   { name: 'client.send-prefix', summary: 'Send the prefix key to the focused pane', scope: 'client' }
 ]
 

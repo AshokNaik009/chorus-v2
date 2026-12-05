@@ -59,6 +59,7 @@ import { RequestError as ModelRequestError, type Params } from './rpc/params.js'
 import { acquireInstanceLock, type InstanceLock } from './lock.js'
 import { assertSocketPathFits, herdrSocketPath, type DaemonPaths } from './paths.js'
 import { HerdrApiServer } from './herdr-api/server.js'
+import { CustomCommandRegistry } from './herdr-api/custom-commands.js'
 import { ensurePrivateDirectory } from './lock.js'
 import { SessionManager } from './sessions.js'
 
@@ -330,6 +331,7 @@ export class DaemonServer {
           worktreeDirectory: () => daemon.worktreeDirectory(),
           toastDelivery: () => daemon.configuredToastDelivery(),
           toShellClients: (event) => daemon.toShellClients(event),
+          customCommands: () => daemon.customCommands(),
           reloadConfig: () => {
             const result = daemon.reloadConfig({})
             return { ok: result.errors.length === 0, problems: [...result.problems, ...result.errors.map((message) => ({ message }))] }
@@ -392,6 +394,15 @@ export class DaemonServer {
     }
     return sent
   }
+
+  /** herdr's endpoint command registry, reissued (new ids) whenever the config is reloaded. */
+  customCommands(): CustomCommandRegistry {
+    if (this.commandRegistry === null || this.commandRegistry.config !== this.config.config) {
+      this.commandRegistry = { config: this.config.config, registry: new CustomCommandRegistry(this.config.config) }
+    }
+    return this.commandRegistry.registry
+  }
+  private commandRegistry: { config: Config; registry: CustomCommandRegistry } | null = null
 
   /**
    * herdr's `worktrees.directory` (default `~/.herdr/worktrees`), expanded as herdr's
@@ -742,6 +753,23 @@ export class DaemonServer {
         return pluginRpc.pluginPaneOpen(this.pluginContext(), params)
       case 'plugin.action.invoke':
         return pluginRpc.pluginActionInvoke(this.pluginContext(), params)
+
+      // --- the keymap's daemon half (PHASE-16) -------------------------------
+      case 'command.manifest':
+        return { commands: this.customCommands().manifest() }
+      case 'command.invoke':
+      case 'pane.clear': {
+        // herdr's methods, run in-process: same ids, same errors as on herdr's socket.
+        if (this.herdrApi === null) throw new RequestError(ErrorCodes.unknownMethod, `${request.method} needs the herdr socket`)
+        const herdrParams = request.method === 'pane.clear' ? { pane_id: requireString(params, 'paneId') } : params
+        try {
+          await this.herdrApi.call(request.method, herdrParams)
+        } catch (error) {
+          if (error instanceof RequestError) throw error
+          throw new RequestError(ErrorCodes.badRequest, error instanceof Error ? error.message : String(error))
+        }
+        return { ok: true }
+      }
 
       default:
         throw new RequestError(ErrorCodes.unknownMethod, `Unknown method: ${String(request.method)}`)

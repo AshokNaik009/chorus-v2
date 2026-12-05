@@ -63,6 +63,9 @@ import {
 import {
   COMMANDS,
   DEFAULT_CONFIG,
+  HERDR_KEY_ACTIONS,
+  prefixChords,
+  resolveKeymap,
   splitBorders,
   parseWindowTitle,
   SOUND_AGENT_ALIASES,
@@ -152,6 +155,7 @@ import { DIFF_HINT, DiffView, diffArea, type DiffOutcome, type DiffSubject } fro
 import { SettingsDialog, describeChord, settingsArea, type SettingsOutcome } from './settings.js'
 import { buildKeymap, isPrefix, type Keymap } from './keymap.js'
 import {
+  agentPanelOrder,
   emptyHitRegions,
   GRIP_VERTICAL,
   paletteOf,
@@ -528,6 +532,7 @@ export class TuiApp {
       if (config.sidebar.followPane) void this.followBrowserPane()
     }
     this.keymap = buildKeymap(config)
+    this.commandManifest = null
     this.palette = paletteOf(config, this.options.appearance ?? null)
     setStatusIndicatorStyle(config.ui.statusIndicators)
     // `sidebar_start_collapsed` is read at launch only, as herdr's ("takes effect on the
@@ -583,6 +588,8 @@ export class TuiApp {
   private adoptState(state: SessionStateSnapshot): void {
     const previous = this.state
     this.state = state
+    // herdr's `previous_pane_id`, for `last_pane`: the pane focused before this one.
+    if (previous.focusedPaneId !== null && previous.focusedPaneId !== state.focusedPaneId) this.previousPaneId = previous.focusedPaneId
     this.ringForAgentChanges(previous, state)
     this.updateWindowTitle()
     void this.refreshRepoSummaries()
@@ -1394,17 +1401,26 @@ export class TuiApp {
    */
   private keyReference(): { chord: string; summary: string }[] {
     const summaries = new Map(COMMANDS.map((command) => [command.name, command.summary]))
-    const prefix = describeChord(this.config.keys.prefix)
+    const prefix = describeChord(prefixChords(this.config)[0] ?? 'C-b')
     const rows: { chord: string; summary: string }[] = [
       { chord: prefix, summary: 'the prefix: press it, let go, then the key below' }
     ]
-    for (const [chord, command] of Object.entries(this.config.keys.prefixBindings)) {
-      if (command.length === 0) continue
-      rows.push({ chord: `${prefix} then ${describeChord(chord)}`, summary: summaries.get(command) ?? command })
+    const summary = (command: string): string => {
+      const [stem, argument] = command.split(':') as [string, string | undefined]
+      if (stem === 'tab.switch') return `Switch to tab ${argument}`
+      if (stem === 'workspace.switch') return `Switch to workspace ${argument}`
+      if (stem === 'agent.focus') return `Focus agent ${argument}`
+      if (stem === 'custom.command') {
+        const custom = this.config.keys.commands[Number(argument)]
+        return custom?.description ?? custom?.command ?? command
+      }
+      if (stem === 'herdr.unported') return `${argument ?? ''}: ${HERDR_KEY_ACTIONS[argument ?? '']?.pending ?? 'not in herdr-ts yet'}`
+      return summaries.get(command) ?? command
     }
-    for (const [chord, command] of Object.entries(this.config.keys.directBindings)) {
-      if (command.length === 0) continue
-      rows.push({ chord: describeChord(chord), summary: summaries.get(command) ?? command })
+    for (const entry of resolveKeymap(this.config).entries) {
+      if (entry.command === 'client.send-prefix' && entry.field === 'keys.prefix') continue
+      const chord = entry.dispatch === 'prefix' ? `${prefix} then ${describeChord(entry.chord)}` : describeChord(entry.chord)
+      rows.push({ chord, summary: summary(entry.command) })
     }
     rows.push({ chord: 'click / drag', summary: 'focus a pane, use the sidebar, drag a divider to resize' })
     return rows
@@ -2000,6 +2016,7 @@ export class TuiApp {
       const context = this.notificationContext(current)
       if (delivery === 'herdr') {
         this.setStatus(`${title}: ${context}`)
+        this.notificationTarget = pane.paneId
         this.requestRender()
       } else if (delivery === 'terminal') {
         const sequence = terminalNotificationSequence(process.env, title, context)
@@ -2033,6 +2050,13 @@ export class TuiApp {
     }
     return context
   }
+
+  /** The pane the last in-app notification was about (herdr's `open_notification_target`). */
+  private notificationTarget: string | null = null
+  /** The pane focused before the current one (herdr's `last_pane`). */
+  private previousPaneId: string | null = null
+  /** `command.manifest`'s answer, refetched after a config change. */
+  private commandManifest: readonly { command_id: string; index: number }[] | null = null
 
   /** Agent notifications waiting out `ui.toast.delay_seconds`, by pane. */
   private readonly pendingNotifications = new Map<string, NodeJS.Timeout>()
@@ -3459,11 +3483,70 @@ export class TuiApp {
     }
   }
 
+  /**
+   * A command with an argument: herdr's indexed keys (`tab.switch:3`, `workspace.switch:3`,
+   * `agent.focus:3`), a `[[keys.command]]` entry (`custom.command:0`), or a herdr action
+   * herdr-ts has no surface for yet (`herdr.unported:copy_mode`).
+   */
+  private async runIndexedCommand(stem: string, argument: string): Promise<void> {
+    const index = Number(argument) - 1
+    switch (stem) {
+      case 'tab.switch': {
+        const workspace = activeWorkspace(this.state)
+        if (workspace === null) return
+        const target = tabsOf(this.state, workspace.workspaceId)[index]
+        if (target !== undefined) await this.call('tab.focus', { tabId: target.tabId })
+        return
+      }
+      case 'workspace.switch': {
+        const target = this.state.workspaceOrder[index]
+        if (target !== undefined) await this.call('workspace.focus', { workspaceId: target })
+        return
+      }
+      case 'agent.focus': {
+        const target = agentPanelOrder(this.state, this.config.ui.agentPanelSort)[index]
+        if (target !== undefined) await this.call('pane.focus', { paneId: target.paneId })
+        return
+      }
+      case 'custom.command': {
+        // herdr's client shell holds the endpoint's command manifest and invokes by id,
+        // so a binding from a config the daemon has since reloaded answers "stale".
+        if (this.commandManifest === null) {
+          const manifest = (await this.call('command.manifest', {})) as { commands: { command_id: string; index: number }[] } | null
+          if (manifest === null) return
+          this.commandManifest = manifest.commands
+        }
+        const entry = this.commandManifest.find((candidate) => candidate.index === Number(argument))
+        if (entry === undefined) {
+          this.setStatus('custom command manifest is stale; reload configuration')
+          this.requestRender()
+          return
+        }
+        const invoked = await this.call('command.invoke', { command_id: entry.command_id, ...(this.state.focusedPaneId === null ? {} : { pane_id: this.state.focusedPaneId }) })
+        if (invoked === null) this.commandManifest = null
+        return
+      }
+      case 'herdr.unported': {
+        const pending = HERDR_KEY_ACTIONS[argument]?.pending ?? 'a later phase'
+        this.setStatus(`keys.${argument} needs ${pending}`)
+        this.requestRender()
+        return
+      }
+    }
+  }
+
   /** Run a command by name. Public so a test can drive the app without synthesising keys. */
   async runCommand(command: string): Promise<void> {
     const viewport = this.viewport()
     const workspace = activeWorkspace(this.state)
     const tab = activeTab(this.state)
+
+    // Commands with an argument, from herdr's indexed keys and `[[keys.command]]`.
+    const colon = command.indexOf(':')
+    if (colon > 0) {
+      await this.runIndexedCommand(command.slice(0, colon), command.slice(colon + 1))
+      return
+    }
 
     switch (command) {
       case 'pane.split-right':
@@ -3663,6 +3746,41 @@ export class TuiApp {
           args: ['-c', script]
         })
         if (split !== null) await this.call('pane.zoom', { mode: 'on' })
+        return
+      }
+      case 'pane.clear': {
+        // herdr's `clear_pane`: `pane.clear` on the focused pane; nothing is sent to the program.
+        const paneId = this.state.focusedPaneId
+        if (paneId !== null) await this.call('pane.clear', { paneId })
+        return
+      }
+      case 'pane.focus-last': {
+        // herdr's `last_pane`: the pane focused before this one, across workspaces and tabs.
+        const target = this.previousPaneId
+        if (target === null || target === this.state.focusedPaneId || paneById(this.state, target) === null) return
+        await this.call('pane.focus', { paneId: target })
+        return
+      }
+      case 'agent.previous':
+      case 'agent.next': {
+        // herdr's previous_agent / next_agent: through the agents card, in its order.
+        const agents = agentPanelOrder(this.state, this.config.ui.agentPanelSort)
+        if (agents.length === 0) return
+        const current = agents.findIndex((entry) => entry.paneId === this.state.focusedPaneId)
+        const next =
+          current < 0
+            ? command === 'agent.next' ? 0 : agents.length - 1
+            : (current + (command === 'agent.next' ? 1 : agents.length - 1)) % agents.length
+        const target = agents[next]
+        if (target !== undefined) await this.call('pane.focus', { paneId: target.paneId })
+        return
+      }
+      case 'client.open-notification-target': {
+        const target = this.notificationTarget
+        this.notificationTarget = null
+        if (target === null || paneById(this.state, target) === null) return
+        this.status = ''
+        await this.call('pane.focus', { paneId: target })
         return
       }
       case 'client.detach':
@@ -4075,7 +4193,7 @@ export class TuiApp {
             ? this.panels.hint()
       : this.status.length > 0
         ? this.status
-        : `${describeChord(this.config.keys.prefix)} ? · menu for keys`
+        : `${describeChord(prefixChords(this.config)[0] ?? 'C-b')} ? · menu for keys`
     return { left, right }
   }
 

@@ -29,6 +29,8 @@ import type { IntegrationOptions } from '../integration/install.js'
 import type { EventEnvelope, EventHub } from './events.js'
 import * as agentApi from './agent-api.js'
 import * as pluginApi from './plugin-api.js'
+import * as customCommands from './custom-commands.js'
+import type { CustomCommandRegistry } from './custom-commands.js'
 import * as sessionApi from './session-api.js'
 import * as worktreeApi from './worktree-api.js'
 
@@ -51,6 +53,8 @@ export interface HerdrHost {
   toastDelivery?(): 'off' | 'herdr' | 'terminal' | 'system'
   /** Send to the attached TUIs (herdr's client shells); how many received it. */
   toShellClients(event: EventMessage): number
+  /** herdr's endpoint command registry for the loaded `[[keys.command]]`. */
+  customCommands?(): CustomCommandRegistry
 }
 
 export interface HerdrContext extends HerdrHost {
@@ -213,7 +217,7 @@ export const METHODS: Readonly<Record<string, Handler>> = {
   'client.window_title.set': (context, params) => sessionApi.windowTitle(context, params, true),
   'client.window_title.clear': (context, params) => sessionApi.windowTitle(context, params, false),
   'client_shell.surface.set': () => sessionApi.clientShellSurfaceSet(),
-  'command.invoke': (context, params) => sessionApi.commandInvoke(context, params),
+  'command.invoke': (context, params, requestId) => customCommands.commandInvoke(context, params, requestId),
   'popup.close': () => sessionApi.popupClose(),
   'product_announcement.dismiss': (context, params) => sessionApi.productAnnouncementDismiss(context, params),
   'release_notes.dismiss': (context, params) => sessionApi.releaseNotesDismiss(context, params),
