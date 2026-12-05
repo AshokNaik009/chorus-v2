@@ -50,12 +50,12 @@ const PHASE_17 = 'phase 17'
  * order decides which of two colliding bindings is kept.
  */
 export const HERDR_KEY_ACTIONS: Readonly<Record<string, HerdrKeyAction>> = {
-  navigate_workspace_up: { defaults: ['up'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
-  navigate_workspace_down: { defaults: ['down'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
-  navigate_pane_left: { defaults: ['h'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
-  navigate_pane_down: { defaults: ['j'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
-  navigate_pane_up: { defaults: ['k'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
-  navigate_pane_right: { defaults: ['l'], command: null, kind: 'navigate', pending: `navigate mode (${PHASE_17})` },
+  navigate_workspace_up: { defaults: ['up'], command: 'navigate.workspace-up', kind: 'navigate' },
+  navigate_workspace_down: { defaults: ['down'], command: 'navigate.workspace-down', kind: 'navigate' },
+  navigate_pane_left: { defaults: ['h'], command: 'pane.focus-left', kind: 'navigate' },
+  navigate_pane_down: { defaults: ['j'], command: 'pane.focus-down', kind: 'navigate' },
+  navigate_pane_up: { defaults: ['k'], command: 'pane.focus-up', kind: 'navigate' },
+  navigate_pane_right: { defaults: ['l'], command: 'pane.focus-right', kind: 'navigate' },
   // herdr's key help overlay is phase 17; the settings dialog opens on its keys list.
   help: { defaults: ['prefix+?'], command: 'client.settings' },
   settings: { defaults: ['prefix+s'], command: 'client.settings' },
@@ -65,7 +65,7 @@ export const HERDR_KEY_ACTIONS: Readonly<Record<string, HerdrKeyAction>> = {
   remove_worktree: { defaults: [], command: null, pending: `the remove-worktree dialog (${PHASE_17})` },
   rename_workspace: { defaults: ['prefix+shift+w'], command: 'workspace.rename' },
   close_workspace: { defaults: ['prefix+shift+d'], command: 'workspace.close' },
-  workspace_picker: { defaults: ['prefix+w'], command: null, pending: `the workspace picker (${PHASE_17})` },
+  workspace_picker: { defaults: ['prefix+w'], command: 'client.workspace-picker' },
   goto: { defaults: ['prefix+g'], command: null, pending: `the Go To navigator (${PHASE_17})` },
   detach: { defaults: ['prefix+q'], command: 'client.detach' },
   reload_config: { defaults: ['prefix+shift+r'], command: 'client.reload-config' },
@@ -103,7 +103,7 @@ export const HERDR_KEY_ACTIONS: Readonly<Record<string, HerdrKeyAction>> = {
   split_horizontal: { defaults: ['prefix+minus'], command: 'pane.split-down' },
   close_pane: { defaults: ['prefix+x'], command: 'pane.close' },
   zoom: { defaults: ['prefix+z'], command: 'pane.zoom' },
-  resize_mode: { defaults: ['prefix+r'], command: null, pending: `resize mode (${PHASE_17}); bind keys.resize_pane_* meanwhile` },
+  resize_mode: { defaults: ['prefix+r'], command: 'client.resize-mode' },
   resize_pane_left: { defaults: [], command: 'pane.resize-left' },
   resize_pane_down: { defaults: [], command: 'pane.resize-down' },
   resize_pane_up: { defaults: [], command: 'pane.resize-up' },
@@ -387,6 +387,8 @@ export interface BindingEntry {
 export interface ResolvedKeymap {
   readonly prefixes: readonly string[]
   readonly entries: readonly BindingEntry[]
+  /** Navigate mode's own keys (herdr's `navigate` registry): direct chords, read only in that mode. */
+  readonly navigate: readonly BindingEntry[]
   readonly problems: readonly ConfigProblem[]
 }
 
@@ -434,6 +436,7 @@ function resolve(config: Config): ResolvedKeymap {
   const keys = config.keys
   const problems: ConfigProblem[] = []
   const entries: BindingEntry[] = []
+  const navigateEntries: BindingEntry[] = []
   const prefixes = prefixChords(config)
   const prefixUserSet = !(typeof keys.prefix === 'string' && keys.prefix === 'C-b')
   const prefixField: Registered = { field: 'keys.prefix', source: prefixUserSet ? 'user' : 'default' }
@@ -510,7 +513,10 @@ function resolve(config: Config): ResolvedKeymap {
         if (reject(field, candidate.chords[0] as Candidate, source, isNavigate)) continue
         for (const chord of candidate.chords) {
           register(isNavigate ? navigate : registry, chord, field, source)
-          if (isNavigate) continue
+          if (isNavigate) {
+            if (command !== null) navigateEntries.push({ chord: chord.chord, dispatch: 'direct', command, field, label: chord.label })
+            continue
+          }
           const target = command === null ? `herdr.unported:${field.slice('keys.'.length)}` : kind === 'indexed' ? `${command}:${candidate.base}` : command
           entries.push({ chord: chord.chord, dispatch: chord.dispatch, command: target, field, label: chord.label })
         }
@@ -612,7 +618,7 @@ function resolve(config: Config): ResolvedKeymap {
       }
     }
   }
-  return { prefixes, entries, problems }
+  return { prefixes, entries, navigate: navigateEntries, problems }
 }
 
 interface ParsedCandidate {

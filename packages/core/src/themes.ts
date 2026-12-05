@@ -462,3 +462,36 @@ export function resolveConfigTheme(config: Config, defaults: ThemeConfig, appear
   }
   return out as unknown as ThemeConfig
 }
+
+/**
+ * herdr tokens with no role in `ThemeConfig`, for the surfaces phase 17 added: the
+ * selection highlight (`selection_bg`), the resize-mode pill and key-help key column
+ * (`mauve`), and search matches in copy mode (`surface1`). Resolved in herdr's order
+ * (`theme.custom`, then the appearance's `custom.light` / `custom.dark`); a token the
+ * user never set falls back to a palette index that reads on a dark terminal.
+ */
+export interface SurfaceColors {
+  readonly selectionBg: number
+  readonly mauve: number
+  readonly surface1: number
+}
+
+export const SURFACE_DEFAULTS: SurfaceColors = { selectionBg: 238, mauve: 13, surface1: 237 }
+
+export function resolveSurfaceColors(config: Config, appearance: HostAppearance | null = null): SurfaceColors {
+  const select = config.themeSelect
+  const layers = [select.custom, ...(select.autoSwitch ? [(appearance ?? 'dark') === 'light' ? select.customLight : select.customDark] : [])]
+  const pick = (token: 'selection_bg' | 'mauve' | 'surface1', fallback: number): number => {
+    let color = fallback
+    for (const layer of layers) {
+      const value = layer[token]
+      if (value !== undefined) color = parseThemeColor(value)
+    }
+    return color
+  }
+  return {
+    selectionBg: pick('selection_bg', SURFACE_DEFAULTS.selectionBg),
+    mauve: pick('mauve', SURFACE_DEFAULTS.mauve),
+    surface1: pick('surface1', SURFACE_DEFAULTS.surface1)
+  }
+}

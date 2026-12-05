@@ -1,0 +1,38 @@
+PASS 17-1-navigate-escape-and-digit
+expected: Esc cancels (stays on [1]); 2 switches to [2] and exits
+
+--- evidence ---
+Esc left navigate without switching: true
+'2' switched to workspace 2: true
+
+--- screen ---
+ spaces                        1  +
+  1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+                              │$                                                                             │
+▌ 2   workspace 2             │                                                                              │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [2]  1  1 pane                                                         Ctrl+B ? · menu for keys

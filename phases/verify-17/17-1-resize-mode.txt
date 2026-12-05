@@ -1,0 +1,38 @@
+PASS 17-1-resize-mode
+expected: C-b r shows ' RESIZE ' + herdr's hint; h×3 moves the split left; Esc leaves
+
+--- evidence ---
+split column before: 69
+split column after h×3: 57
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────── ◨ ⬓ ✕╮╭─pane 2───────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$                         ││$                                                 │
+                              │                          ││                                                  │
+ + new ▤ files ± changes menu │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                             ⋮│                          ││                                                  │
+                             ⋮│                          ││                                                  │
+                             ⋮│                          │⋮                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                              │                          ││                                                  │
+                             «╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  2 panes                                                        Ctrl+B ? · menu for keys

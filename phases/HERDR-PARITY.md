@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 148 | 205 | 72% | 6 | 57 |
-| **All** | **369** | **427** | **86%** | | |
+| Config keys | 156 | 205 | 76% | 6 | 49 |
+| **All** | **377** | **427** | **88%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -367,14 +367,14 @@ load as aliases of the herdr key they match (noted on its row).
 | Keybindings | `keys.remove_worktree` | parsed | phase 17: no worktree dialogs yet |
 | Keybindings | `keys.rename_workspace` | **done** | `workspace.rename` |
 | Keybindings | `keys.close_workspace` | **done** | `workspace.close` |
-| Keybindings | `keys.workspace_picker` | parsed | phase 17: no workspace picker yet |
+| Keybindings | `keys.workspace_picker` | **done** | `client.workspace-picker` |
 | Keybindings | `keys.goto` | parsed | phase 17: no Go To navigator yet |
-| Keybindings | `keys.navigate_workspace_up` | parsed | phase 17: no navigate mode yet |
-| Keybindings | `keys.navigate_workspace_down` | parsed | phase 17: no navigate mode yet |
-| Keybindings | `keys.navigate_pane_left` | parsed | phase 17: no navigate mode yet |
-| Keybindings | `keys.navigate_pane_down` | parsed | phase 17: no navigate mode yet |
-| Keybindings | `keys.navigate_pane_up` | parsed | phase 17: no navigate mode yet |
-| Keybindings | `keys.navigate_pane_right` | parsed | phase 17: no navigate mode yet |
+| Keybindings | `keys.navigate_workspace_up` | **done** | `navigate.workspace-up` |
+| Keybindings | `keys.navigate_workspace_down` | **done** | `navigate.workspace-down` |
+| Keybindings | `keys.navigate_pane_left` | **done** | `pane.focus-left` |
+| Keybindings | `keys.navigate_pane_down` | **done** | `pane.focus-down` |
+| Keybindings | `keys.navigate_pane_up` | **done** | `pane.focus-up` |
+| Keybindings | `keys.navigate_pane_right` | **done** | `pane.focus-right` |
 | Keybindings | `keys.detach` | **done** | `client.detach` |
 | Keybindings | `keys.reload_config` | **done** | `client.reload-config` |
 | Keybindings | `keys.open_notification_target` | **done** | `client.open-notification-target` |
@@ -412,7 +412,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Keybindings | `keys.split_horizontal` | **done** | `pane.split-down` |
 | Keybindings | `keys.close_pane` | **done** | `pane.close` |
 | Keybindings | `keys.zoom` | **done** | `pane.zoom`; alias: `keys.fullscreen` |
-| Keybindings | `keys.resize_mode` | parsed | phase 17: no resize mode yet |
+| Keybindings | `keys.resize_mode` | **done** | `client.resize-mode` |
 | Keybindings | `keys.resize_pane_left` | **done** | `pane.resize-left` |
 | Keybindings | `keys.resize_pane_down` | **done** | `pane.resize-down` |
 | Keybindings | `keys.resize_pane_up` | **done** | `pane.resize-up` |

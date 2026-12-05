@@ -74,6 +74,10 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'client.toggle-sidebar', summary: 'Show or hide the workspace sidebar', scope: 'client' },
   { name: 'client.collapse-sidebar', summary: 'Collapse or expand the sidebar (ui.sidebar_collapsed_mode)', scope: 'client' },
   { name: 'client.open-notification-target', summary: 'Focus the pane the visible notification is about', scope: 'client' },
+  { name: 'client.workspace-picker', summary: 'Navigate mode: pick a workspace in the sidebar', scope: 'client' },
+  { name: 'client.resize-mode', summary: 'Resize mode: h/j/k/l resize the focused pane', scope: 'client' },
+  { name: 'navigate.workspace-up', summary: 'Navigate mode: move the workspace cursor up', scope: 'client' },
+  { name: 'navigate.workspace-down', summary: 'Navigate mode: move the workspace cursor down', scope: 'client' },
   { name: 'client.send-prefix', summary: 'Send the prefix key to the focused pane', scope: 'client' }
 ]
 

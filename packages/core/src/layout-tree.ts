@@ -246,7 +246,9 @@ export function resizeAlong(
   node: LayoutNode,
   target: PaneId,
   direction: Direction,
-  amount: number
+  amount: number,
+  /** False: `amount` moves the divider itself (positive = right/down), whichever half holds the pane. */
+  relativeToPane = true
 ): LayoutNode {
   return walk(node).node
 
@@ -266,7 +268,7 @@ export function resizeAlong(
       }
     }
     if (contains && current.direction === direction) {
-      const signed = first.contains ? amount : -amount
+      const signed = !relativeToPane || first.contains ? amount : -amount
       const ratio = clampRatio(current.ratio + signed)
       if (ratio === current.ratio) return { node: current, changed: false, contains }
       return {
@@ -279,7 +281,11 @@ export function resizeAlong(
   }
 }
 
-/** `resizeAlong`, addressed by a cardinal direction. Right/down grow, left/up shrink. */
+/**
+ * `resizeAlong`, addressed by a cardinal direction, with herdr's sign (`resize_focused`):
+ * right/down raise the nearest split's ratio and left/up lower it, so the divider moves
+ * the way the key points whichever side of it the pane is on.
+ */
 export function resizeDirection(
   node: LayoutNode,
   target: PaneId,
@@ -287,7 +293,7 @@ export function resizeDirection(
   amount: number
 ): LayoutNode {
   const signed = direction === 'right' || direction === 'down' ? amount : -amount
-  return resizeAlong(node, target, axisOf(direction), signed)
+  return resizeAlong(node, target, axisOf(direction), signed, false)
 }
 
 /**

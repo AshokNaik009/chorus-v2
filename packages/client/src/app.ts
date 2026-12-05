@@ -165,6 +165,7 @@ import {
   renderPaneButtons,
   renderSidebarRail,
   renderStatusBar,
+  type StatusContent,
   renderTabBar,
   type HitRegions,
   type Palette
@@ -364,6 +365,16 @@ export class TuiApp {
   private branches: BranchPicker | null = null
   /** A pending destructive confirmation, or null. */
   private confirm: ConfirmDialog | null = null
+  /**
+   * herdr's input modes beyond terminal and prefix: `navigate` (the workspace picker,
+   * a cursor walking the sidebar's workspaces) and `resize` (h/j/k/l resize the focused
+   * pane). Null is terminal mode.
+   */
+  private mode: 'navigate' | 'resize' | null = null
+  /** Navigate mode's cursor: a workspace id. Nothing is focused until Enter. */
+  private navigateCursor: string | null = null
+  /** In resize mode, the prefix was pressed: the next key may be the resize binding again. */
+  private resizePrefix = false
   /** The divider being dragged, or null. See `handleDivider`. */
   private drag: {
     tabId: string
@@ -1153,6 +1164,14 @@ export class TuiApp {
       await this.applyDiffOutcome(this.diff.handleKey(key.name, key.char, diffArea(this.cols, this.rows)))
       return
     }
+    if (this.mode === 'resize') {
+      await this.handleResizeKey(key)
+      return
+    }
+    if (this.mode === 'navigate') {
+      await this.handleNavigateKey(key)
+      return
+    }
     // The panel owns the keyboard while it is open, for the reason scm.ts gives: `d`
     // discards a file here and is an ordinary keystroke to the shell behind it. The
     // prefix still wins, so `C-b` reaches the multiplexer from inside the panel.
@@ -1190,6 +1209,100 @@ export class TuiApp {
       return
     }
     this.sendKeyToFocused(key)
+  }
+
+  /**
+   * herdr's navigate mode (`input.rs` `handle_navigate_key`): a cursor over the sidebar's
+   * workspaces. ↑/↓ (`keys.navigate_workspace_*`) move it and wrap, Enter focuses it,
+   * `1`–`9` switch outright, Tab / Shift+Tab cycle panes and leave, ←/→ and
+   * `keys.navigate_pane_*` focus panes and stay, Esc or the prefix cancel; any other key
+   * resolves through the prefix table, runs, and leaves.
+   */
+  private async handleNavigateKey(key: Key): Promise<void> {
+    if (key.name === 'escape' || isPrefix(this.keymap, key)) {
+      this.exitMode()
+      return
+    }
+    if (key.name === 'enter') {
+      const target = this.navigateCursor
+      this.exitMode()
+      if (target !== null && target !== this.state.activeWorkspaceId) await this.call('workspace.focus', { workspaceId: target })
+      return
+    }
+    if (key.name === 'char' && key.modifiers === 0 && key.char !== undefined && /^[1-9]$/u.test(key.char)) {
+      if (this.state.workspaceOrder[Number(key.char) - 1] === undefined) return
+      this.exitMode()
+      await this.runCommand(`workspace.switch:${key.char}`)
+      return
+    }
+    if (key.name === 'tab' || key.name === 'backtab') {
+      this.exitMode()
+      await this.runCommand(key.name === 'tab' && (key.modifiers & 1) === 0 ? 'pane.focus-next' : 'pane.focus-previous')
+      return
+    }
+    if ((key.name === 'left' || key.name === 'right') && key.modifiers === 0) {
+      await this.runCommand(key.name === 'left' ? 'pane.focus-left' : 'pane.focus-right')
+      return
+    }
+    const navigate = this.keymap.navigate.resolve(key, 'direct')
+    if (navigate !== null) {
+      await this.runCommand(navigate)
+      return
+    }
+    const command = this.keymap.table.resolve(key, 'prefix')
+    if (command === null || command.startsWith('pane.focus-')) return
+    this.exitMode()
+    await this.runCommand(command)
+  }
+
+  /** herdr's `move_navigate_workspace`: wraps; with no cursor, starts at the first (or last, going up). */
+  private moveNavigateCursor(step: 1 | -1): void {
+    const order = this.state.workspaceOrder
+    if (order.length === 0) return
+    const at = this.navigateCursor === null ? -1 : order.indexOf(this.navigateCursor)
+    const next = at < 0 ? (step > 0 ? 0 : order.length - 1) : (at + step + order.length) % order.length
+    this.navigateCursor = order[next] ?? null
+    this.requestRender()
+  }
+
+  /**
+   * herdr's resize mode: h/j/k/l and the arrows resize the focused pane (herdr's 0.05
+   * step is our `pane.resize`'s own step), Esc / Enter / the `resize_mode` binding again
+   * leave, anything else is ignored.
+   */
+  private async handleResizeKey(key: Key): Promise<void> {
+    if (this.resizePrefix) {
+      this.resizePrefix = false
+      if (this.keymap.table.resolve(key, 'prefix') === 'client.resize-mode') this.exitMode()
+      return
+    }
+    if (key.name === 'escape' || key.name === 'enter') {
+      this.exitMode()
+      return
+    }
+    if (isPrefix(this.keymap, key)) {
+      this.resizePrefix = true
+      return
+    }
+    if (this.keymap.table.resolve(key, 'direct') === 'client.resize-mode') {
+      this.exitMode()
+      return
+    }
+    const char = key.name === 'char' && key.modifiers === 0 ? key.char : undefined
+    const direction =
+      key.name === 'left' || char === 'h' ? 'left'
+        : key.name === 'down' || char === 'j' ? 'down'
+          : key.name === 'up' || char === 'k' ? 'up'
+            : key.name === 'right' || char === 'l' ? 'right'
+              : null
+    if (direction !== null) await this.runCommand(`pane.resize-${direction}`)
+  }
+
+  private exitMode(): void {
+    this.mode = null
+    this.navigateCursor = null
+    this.resizePrefix = false
+    this.requestRender()
   }
 
   /**
@@ -3809,6 +3922,26 @@ export class TuiApp {
         this.sidebarMode = this.sidebarMode === 'hidden' ? 'full' : 'hidden'
         this.invalidate()
         return
+      case 'client.workspace-picker':
+        this.mode = 'navigate'
+        this.resizePrefix = false
+        this.navigateCursor = this.state.activeWorkspaceId ?? this.state.workspaceOrder[0] ?? null
+        this.requestRender()
+        return
+      case 'client.resize-mode':
+        if (this.mode === 'resize') {
+          this.exitMode()
+          return
+        }
+        this.mode = 'resize'
+        this.navigateCursor = null
+        this.requestRender()
+        return
+      case 'navigate.workspace-up':
+      case 'navigate.workspace-down':
+        if (this.mode !== 'navigate') return
+        this.moveNavigateCursor(command === 'navigate.workspace-up' ? -1 : 1)
+        return
       case 'client.collapse-sidebar':
         // herdr's `toggle_sidebar`: collapse to `ui.sidebar_collapsed_mode`, or expand.
         this.sidebarMode = this.sidebarMode === 'full' ? this.collapsedSidebarMode() : 'full'
@@ -3959,7 +4092,8 @@ export class TuiApp {
             hoverEnabled: this.config.general.mouseHover,
             dockRight: this.dockRight(),
             summaries: this.repoSummaries,
-            agentSort: this.config.ui.agentPanelSort
+            agentSort: this.config.ui.agentPanelSort,
+            navigateCursor: this.mode === 'navigate' ? this.navigateCursor : null
           })
         }
       }
@@ -4160,7 +4294,9 @@ export class TuiApp {
     return { rightTitle: badge, ...(style === undefined ? {} : { rightTitleStyle: style }) }
   }
 
-  private statusContent(): { left: string; right: string } {
+  private statusContent(): StatusContent {
+    const mode = this.modeBar()
+    if (mode !== null) return { left: '', right: '', mode }
     const workspace = activeWorkspace(this.state)
     const tab = activeTab(this.state)
     const panes = tab === null ? 0 : countLayout(tab.layout)
@@ -4195,6 +4331,19 @@ export class TuiApp {
         ? this.status
         : `${describeChord(prefixChords(this.config)[0] ?? 'C-b')} ? · menu for keys`
     return { left, right }
+  }
+
+  /** herdr's mode bar (`render_mode_bar`), with herdr's words. */
+  private modeBar(): NonNullable<StatusContent['mode']> | null {
+    if (this.mode === 'navigate') {
+      const help = this.keymap.table.list().find((entry) => entry.dispatch === 'prefix' && entry.action === HERDR_KEY_ACTIONS['help']?.command)
+      const helpKey = help === undefined ? '?' : (help.chord.char ?? help.chord.name)
+      const cursor = this.state.workspaces.find((candidate) => candidate.workspaceId === this.navigateCursor)
+      const where = this.showSidebar() || cursor === undefined ? '' : `  → [${cursor.number}] ${workspaceTitle(cursor)}`
+      return { label: 'NAVIGATE', style: { ...this.palette.status, attrs: this.palette.status.attrs | ATTR_INVERSE }, hint: `esc back  ↑/↓ workspace  tab pane  ${helpKey} keybinds${where}` }
+    }
+    if (this.mode === 'resize') return { label: 'RESIZE', style: this.palette.mauve, hint: ' h/l width  j/k height  esc done' }
+    return null
   }
 
   /**

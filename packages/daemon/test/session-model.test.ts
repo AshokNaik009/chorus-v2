@@ -184,7 +184,8 @@ describe('workspaces, tabs and panes over the wire', () => {
     await client.call('pane.resize', { direction: 'left', amount: 0.1, viewport: { cols: 120, rows: 40 } })
     const layout = (await state()).tabs[0]?.layout
     expect(layout?.type).toBe('split')
-    if (layout?.type === 'split') expect(layout.ratio).toBeCloseTo(0.6, 5)
+    // herdr's `resize_focused`: left lowers the split's ratio whichever side the pane is on.
+    if (layout?.type === 'split') expect(layout.ratio).toBeCloseTo(0.4, 5)
 
     await client.call('pane.swap', { direction: 'left', viewport: { cols: 120, rows: 40 } })
     const swapped = (await state()).tabs[0]?.layout

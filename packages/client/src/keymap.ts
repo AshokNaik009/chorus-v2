@@ -13,6 +13,8 @@ import { KeybindingTable, parseChord, type Chord, type Key } from '@leap-chorus/
 
 export interface Keymap {
   readonly table: KeybindingTable<string>
+  /** Navigate mode's keys (`keys.navigate_*`), resolved as direct chords while the mode is on. */
+  readonly navigate: KeybindingTable<string>
   /** The first chord that arms prefix bindings, or null when the config named an unreadable one. */
   readonly prefix: Chord | null
   /** Every chord that arms prefix bindings (herdr's `keys.prefix` may list several). */
@@ -29,6 +31,10 @@ export function buildKeymap(config: Config): Keymap {
   for (const entry of resolved.entries) {
     if (!table.bind(entry.chord, entry.dispatch, entry.command)) rejected.push(entry.chord)
   }
+  const navigate = new KeybindingTable<string>()
+  for (const entry of resolved.navigate) {
+    if (!navigate.bind(entry.chord, 'direct', entry.command)) rejected.push(entry.chord)
+  }
   const prefixes: Chord[] = []
   for (const chord of resolved.prefixes) {
     const parsed = parseChord(chord)
@@ -38,7 +44,7 @@ export function buildKeymap(config: Config): Keymap {
   // A config object built by hand (tests) can name a prefix `core` never validated.
   if (prefixes.length === 0) for (const entry of prefixEntries(config.keys.prefix)) if (!rejected.includes(entry)) rejected.push(entry)
 
-  return { table, prefix: prefixes[0] ?? null, prefixes, rejected }
+  return { table, navigate, prefix: prefixes[0] ?? null, prefixes, rejected }
 }
 
 /** Does this key press arm the prefix? */

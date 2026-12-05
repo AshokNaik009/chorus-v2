@@ -674,7 +674,6 @@ const TOAST_CLIPBOARD_POSITIONS = ['top-left', 'top-center', 'top-right', 'botto
 const NO_TOAST_SURFACE = 'phase 17: no in-app toast surface yet'
 const NO_MOUSE_SELECTION = 'phase 17: no mouse text selection yet'
 const NO_WORKTREE_DIALOG = 'phase 17: no worktree dialogs yet'
-const NO_NAVIGATE_MODE = 'phase 17: no navigate mode yet'
 const HB: Scalar = { kind: 'herdr-binding' }
 
 /**
@@ -878,14 +877,14 @@ const FIELDS: readonly FieldSpec[] = [
   f('keys.remove_worktree', HB, ['keys', 'actions', 'remove_worktree'], { parsed: NO_WORKTREE_DIALOG }),
   f('keys.rename_workspace', HB, ['keys', 'actions', 'rename_workspace']),
   f('keys.close_workspace', HB, ['keys', 'actions', 'close_workspace']),
-  f('keys.workspace_picker', HB, ['keys', 'actions', 'workspace_picker'], { parsed: 'phase 17: no workspace picker yet' }),
+  f('keys.workspace_picker', HB, ['keys', 'actions', 'workspace_picker']),
   f('keys.goto', HB, ['keys', 'actions', 'goto'], { parsed: 'phase 17: no Go To navigator yet' }),
-  f('keys.navigate_workspace_up', HB, ['keys', 'actions', 'navigate_workspace_up'], { parsed: NO_NAVIGATE_MODE }),
-  f('keys.navigate_workspace_down', HB, ['keys', 'actions', 'navigate_workspace_down'], { parsed: NO_NAVIGATE_MODE }),
-  f('keys.navigate_pane_left', HB, ['keys', 'actions', 'navigate_pane_left'], { parsed: NO_NAVIGATE_MODE }),
-  f('keys.navigate_pane_down', HB, ['keys', 'actions', 'navigate_pane_down'], { parsed: NO_NAVIGATE_MODE }),
-  f('keys.navigate_pane_up', HB, ['keys', 'actions', 'navigate_pane_up'], { parsed: NO_NAVIGATE_MODE }),
-  f('keys.navigate_pane_right', HB, ['keys', 'actions', 'navigate_pane_right'], { parsed: NO_NAVIGATE_MODE }),
+  f('keys.navigate_workspace_up', HB, ['keys', 'actions', 'navigate_workspace_up']),
+  f('keys.navigate_workspace_down', HB, ['keys', 'actions', 'navigate_workspace_down']),
+  f('keys.navigate_pane_left', HB, ['keys', 'actions', 'navigate_pane_left']),
+  f('keys.navigate_pane_down', HB, ['keys', 'actions', 'navigate_pane_down']),
+  f('keys.navigate_pane_up', HB, ['keys', 'actions', 'navigate_pane_up']),
+  f('keys.navigate_pane_right', HB, ['keys', 'actions', 'navigate_pane_right']),
   f('keys.detach', HB, ['keys', 'actions', 'detach']),
   f('keys.reload_config', HB, ['keys', 'actions', 'reload_config']),
   f('keys.open_notification_target', HB, ['keys', 'actions', 'open_notification_target']),
@@ -923,7 +922,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('keys.split_horizontal', HB, ['keys', 'actions', 'split_horizontal']),
   f('keys.close_pane', HB, ['keys', 'actions', 'close_pane']),
   f('keys.zoom', HB, ['keys', 'actions', 'zoom'], { aliases: ['keys.fullscreen'] }),
-  f('keys.resize_mode', HB, ['keys', 'actions', 'resize_mode'], { parsed: 'phase 17: no resize mode yet' }),
+  f('keys.resize_mode', HB, ['keys', 'actions', 'resize_mode']),
   f('keys.resize_pane_left', HB, ['keys', 'actions', 'resize_pane_left']),
   f('keys.resize_pane_down', HB, ['keys', 'actions', 'resize_pane_down']),
   f('keys.resize_pane_up', HB, ['keys', 'actions', 'resize_pane_up']),

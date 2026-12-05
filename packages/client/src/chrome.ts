@@ -23,7 +23,7 @@ import {
   type Rect,
   type Style
 } from '@leap-chorus/tui'
-import { DEFAULT_CONFIG, resolveConfigTheme, type Config, type HostAppearance } from '@leap-chorus/core'
+import { DEFAULT_CONFIG, resolveConfigTheme, resolveSurfaceColors, type Config, type HostAppearance } from '@leap-chorus/core'
 import type { GitRepoSummary, SessionStateSnapshot, WorkspaceRecord } from '@leap-chorus/protocol'
 import {
   agentEntries,
@@ -194,6 +194,14 @@ export interface Palette {
   readonly card: Style
   /** Keyed by agent status. An unknown status has no colour, only its glyph. */
   readonly agent: Readonly<Record<string, Style>>
+  /** herdr's accent as a surface: text on the accent (`panel_bg`) over the accent. */
+  readonly accent: Style
+  /** herdr's `selection_bg`: selected text, the navigate cursor. */
+  readonly selection: Style
+  /** herdr's `mauve` as a surface (the resize-mode pill), and as text (key-help keys). */
+  readonly mauve: Style
+  /** herdr's `surface1`: search matches that are not the current one. */
+  readonly surface1: Style
 }
 
 /**
@@ -215,7 +223,12 @@ export function paletteOf(config: Config, appearance: HostAppearance | null = nu
   // colours become styles, so nothing downstream has to know a theme exists.
   // `appearance` is the outer terminal's, for `theme.auto_switch`.
   const theme = resolveConfigTheme(config, DEFAULT_CONFIG.theme, appearance)
+  const surfaces = resolveSurfaceColors(config, appearance)
   return {
+    accent: style({ fg: theme.statusFg, bg: theme.statusBg }),
+    selection: style({ fg: 15, bg: surfaces.selectionBg }),
+    mauve: style({ fg: theme.statusFg, bg: surfaces.mauve }),
+    surface1: style({ fg: theme.paneTitle, bg: surfaces.surface1 }),
     focusBorder: style({ fg: theme.focusBorder }),
     idleBorder: style({ fg: theme.idleBorder }),
     paneTitle: style({ fg: theme.paneTitle }),
@@ -347,6 +360,8 @@ export interface SidebarOptions {
    * with no entry draws no branch line, so the list degrades to names.
    */
   readonly summaries?: ReadonlyMap<string, GitRepoSummary>
+  /** Navigate mode's cursor (herdr's workspace picker): drawn on `selection_bg`. */
+  readonly navigateCursor?: string | null
 }
 
 /** Everything the row drawers need, gathered once so none of them takes nine arguments. */
@@ -361,6 +376,7 @@ interface Strip {
   readonly width: number
   /** Workspace id -> its colour. See `palette.ts`. */
   readonly hues: ReadonlyMap<string, number>
+  readonly navigateCursor: string | null
 }
 
 /** Paint one row edge to edge in `base`, so a card's tint covers its gaps too. */
@@ -428,7 +444,8 @@ export function renderSidebar(
     hoverRow: hoverEnabled ? (options.hoverRow ?? -1) : -1,
     limit: area.y + area.height,
     width: area.width,
-    hues: workspaceHues(workspaces.map((workspace) => workspace.workspaceId))
+    hues: workspaceHues(workspaces.map((workspace) => workspace.workspaceId)),
+    navigateCursor: options.navigateCursor ?? null
   }
   const summaries = options.summaries ?? NO_SUMMARIES
 
@@ -524,7 +541,8 @@ function workspaceEntry(
   // a session with one workspace — the common first-run case — had a single row that
   // was always active and therefore never showed hover, so the pointer appeared to do
   // nothing at all and the mouse looked broken.
-  const base = hovered(palette.card, y === strip.hoverRow)
+  const cursorHere = strip.navigateCursor === workspace.workspaceId
+  const base = hovered(cursorHere ? { ...palette.card, bg: palette.selection.bg } : palette.card, y === strip.hoverRow)
   paintRow(strip, y, base)
   markRow(y, base)
   put(strip, INDEX_X, y, truncate(String(workspace.number), INDEX_WIDTH).padStart(INDEX_WIDTH, ' '), weight(base, ATTR_DIM))
@@ -974,6 +992,11 @@ export function renderTabBar(
 export interface StatusContent {
   readonly left: string
   readonly right: string
+  /**
+   * herdr's mode bar: a pill (` NAVIGATE `, ` RESIZE `, ` COPY `) followed by the mode's
+   * keys, in place of the left side.
+   */
+  readonly mode?: { readonly label: string; readonly style: Style; readonly hint: string }
 }
 
 export function renderStatusBar(
@@ -984,6 +1007,13 @@ export function renderStatusBar(
 ): void {
   buffer.fill(area, ' ', palette.status)
   const room = Math.max(0, area.width - 2)
+  if (content.mode !== undefined) {
+    const pill = ` ${content.mode.label} `
+    const end = area.x + area.width
+    buffer.writeString(area.x, area.y, truncate(pill, area.width), { ...content.mode.style, attrs: content.mode.style.attrs | ATTR_BOLD }, end)
+    buffer.writeString(area.x + pill.length + 1, area.y, truncate(content.mode.hint, Math.max(0, area.width - pill.length - 1)), palette.status, end)
+    return
+  }
   buffer.writeString(area.x + 1, area.y, truncate(content.left, room), palette.status, area.x + area.width)
   const rightWidth = Math.min(content.right.length, Math.max(0, room - content.left.length - 1))
   if (rightWidth > 0) {
