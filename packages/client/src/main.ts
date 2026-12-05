@@ -645,6 +645,16 @@ export async function main(
   const loaded = await client.call('config.get', {}).catch(() => null)
   if (loaded !== null) config = loaded.config as Config
 
+  // herdr's `exit_if_nested_disabled`: launching the TUI from inside one of its own
+  // panes is refused unless `experimental.allow_nested` says otherwise.
+  if (process.env['HERDR_ENV'] === '1' && !config.experimental.allowNested) {
+    client.close()
+    process.stderr.write('\x1b[1merror:\x1b[0m nested herdr is disabled by default.\n')
+    process.stderr.write('see configuration if you want to enable it.\n\n')
+    process.stderr.write(`\x1b[2m"${NESTED_MESSAGES[process.pid % NESTED_MESSAGES.length] as string}"\x1b[0m\n`)
+    return 1
+  }
+
   // Mouse and bracketed paste are asked for here, on the *outer* terminal, so the
   // decoder has reports to decode and a paste to recognize. Screen turns both off again
   // on every exit path.
@@ -652,6 +662,10 @@ export async function main(
     mouse: !options.noMouse && config.general.mouse,
     mouseMotion: !options.noMouse && config.general.mouse && config.general.mouseHover,
     bracketedPaste: true,
+    // Focus reports drive `ui.redraw_on_focus_gained` and tell a notification whether
+    // the user is already looking at this terminal.
+    focusReporting: true,
+    probeAppearance: config.themeSelect.autoSwitch,
     ...(options.noSync ? { synchronizedOutput: false } : {})
   })
 
@@ -668,6 +682,7 @@ export async function main(
     write: (data) => screen.write(data),
     synchronizedOutput: screen.synchronizedOutput,
     config,
+    appearance: screen.appearance,
     ...(options.command === undefined ? {} : { command: options.command }),
     ...(options.args.length === 0 ? {} : { args: options.args }),
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
@@ -692,6 +707,16 @@ export async function main(
   process.stdout.write(`${exitReason ?? 'exited'}\n`)
   return 0
 }
+
+/** herdr's `NESTED_HERDR_MESSAGES`, one of which is printed when nesting is refused. */
+const NESTED_MESSAGES = [
+  'inception detected. we need to go deeper... said no one ever.',
+  'recursion is a pathway to many abilities some consider to be... unnatural.',
+  "you were so preoccupied with whether you could, you didn't stop to think if you should. — dr. malcolm",
+  'recursive herdring is disabled. somewhere, a call stack breathes a sigh of relief.',
+  'recursive descent denied. there is, in fact, such a thing as too much herdr.',
+  'recursion detected. base case not found. aborting.'
+]
 
 if (isEntrypoint(import.meta.url)) {
   main()

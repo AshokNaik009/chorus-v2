@@ -222,7 +222,7 @@ describe('the rhythm is one row (criterion 2)', () => {
     // if somebody adds a row without a blank beside it, this is what changes.
     expect(drawn.body.slice(0, 25)).toEqual([
       ' spaces',
-      '▌ 1 ● herdr',
+      '▌ 1 ◐ herdr',
       '▌     main ↑1 *',
       '▌     › 1',
       '▌       2',
@@ -230,7 +230,7 @@ describe('the rhythm is one row (criterion 2)', () => {
       '  2 ○ web-dashboard',
       '      feat/charts',
       '',
-      '  3 ◉ explore',
+      '  3 × explore',
       '',
       '  4 ✓ data-pipeline',
       '      main ↓2',
@@ -238,10 +238,10 @@ describe('the rhythm is one row (criterion 2)', () => {
       ' + new ▤ files ± changes menu',
       '',
       ' agents',
-      '    ◉ explore',
+      '    × explore',
       '      blocked · codex',
       '',
-      '    ● herdr',
+      '    ◐ herdr',
       '      working · claude',
       '',
       '    ○ web-dashboard',
@@ -402,7 +402,7 @@ describe('hue is identity (criterion 3)', () => {
     expect(drawn.buffer.get(6, blocked).fg).toBe(DEFAULT_CONFIG.theme.agentBlocked)
     // The dot above it is the workspace's hue: its *shape* is what says blocked.
     const dotRow = blocked - 1
-    expect(drawn.buffer.get(4, dotRow).char).toBe('◉')
+    expect(drawn.buffer.get(4, dotRow).char).toBe('×')
     expect(drawn.buffer.get(4, dotRow).fg).toBe(drawn.buffer.get(6, dotRow).fg)
     expect(drawn.buffer.get(4, dotRow).fg).not.toBe(DEFAULT_CONFIG.theme.agentBlocked)
   })
@@ -491,7 +491,7 @@ describe('the pane count and the `x` are hover chrome (criterion 5)', () => {
     expect(warm.body[6]).toBe('  2 ○ web-dashboard       1 x')
     // Only that row. This is the difference the phase is about: one row of chrome
     // instead of a column of it.
-    expect(warm.body[1]).toBe('▌ 1 ● herdr')
+    expect(warm.body[1]).toBe('▌ 1 ◐ herdr')
     expect(warm.hits.workspaceCloseSpans.map((span) => span.y)).toEqual([6])
   })
 
@@ -506,7 +506,7 @@ describe('the pane count and the `x` are hover chrome (criterion 5)', () => {
     // `[general] mouse-hover = false` means `hoverRow` is -1 forever. Without this the
     // close target would simply not exist for anyone who turned hover off.
     const drawn = draw(fourAndFour(), { summaries: SUMMARIES, hoverEnabled: false, hoverRow: -1 })
-    expect(drawn.body[1]).toBe('▌ 1 ● herdr               2 x')
+    expect(drawn.body[1]).toBe('▌ 1 ◐ herdr               2 x')
     expect(drawn.hits.workspaceCloseSpans.map((span) => span.workspaceId)).toEqual(['w1'])
   })
 

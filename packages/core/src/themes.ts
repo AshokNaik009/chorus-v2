@@ -22,7 +22,7 @@
  * its accent colour would be prettier and useless.
  */
 
-import type { ThemeConfig } from './config.js'
+import { canonicalThemeName, type Config, type ThemeConfig, type ThemeToken, type ThemeTokens } from './config.js'
 
 /** Truecolor tag, matching the protocol's `COLOR_RGB_FLAG`. Kept local so `core` stays dependency-free. */
 export const RGB = 0x1000000
@@ -247,13 +247,72 @@ export const THEMES: readonly ThemeDefinition[] = [
     yellow: rgb(0xb58900),
     green: rgb(0x859900),
     onAccent: rgb(0xfdf6e3)
+  }),
+  // herdr's last five, from its `Palette` (`src/app/state.rs`): accent, overlay0, text,
+  // surface_dim, surface0, red, yellow, green, and panel_bg as the text on the accent.
+  theme('kanagawa', false, {
+    accent: rgb(0x7e9cd8),
+    dim: rgb(0x727169),
+    text: rgb(0xdcd7ba),
+    base: rgb(0x1f1f28),
+    surface: rgb(0x2a2a37),
+    red: rgb(0xc34043),
+    yellow: rgb(0xc0a36e),
+    green: rgb(0x76946a),
+    onAccent: rgb(0x1f1f28)
+  }),
+  theme('kanagawa-lotus', true, {
+    accent: rgb(0x4d699b),
+    dim: rgb(0xa09cac),
+    text: rgb(0x545464),
+    base: rgb(0xd5cea3),
+    surface: rgb(0xdcd5ac),
+    red: rgb(0xc84053),
+    yellow: rgb(0x77713f),
+    green: rgb(0x6f894e),
+    onAccent: rgb(0xf2ecbc)
+  }),
+  theme('rose-pine', false, {
+    accent: rgb(0xc4a7e7),
+    dim: rgb(0x6e6a86),
+    text: rgb(0xe0def4),
+    base: rgb(0x26233a),
+    surface: rgb(0x1f1d2e),
+    red: rgb(0xeb6f92),
+    yellow: rgb(0xf6c177),
+    green: rgb(0x31748f),
+    onAccent: rgb(0x191724)
+  }),
+  theme('rose-pine-dawn', true, {
+    accent: rgb(0x907aa9),
+    dim: rgb(0x9893a5),
+    text: rgb(0x464261),
+    base: rgb(0xf2e9e1),
+    surface: rgb(0xf2e9e1),
+    red: rgb(0xb4637a),
+    yellow: rgb(0xea9d34),
+    green: rgb(0x286983),
+    onAccent: rgb(0xfaf4ed)
+  }),
+  theme('vesper', false, {
+    accent: rgb(0xffc799),
+    dim: rgb(0x5c5c5c),
+    text: rgb(0xffffff),
+    base: rgb(0x101010),
+    surface: rgb(0x232323),
+    red: rgb(0xff8080),
+    yellow: rgb(0xffc799),
+    green: rgb(0x99ffe4),
+    onAccent: rgb(0x101010)
   })
 ]
 
 export const THEME_NAMES: readonly string[] = THEMES.map((entry) => entry.name)
 
+/** A built-in theme by name or by any of herdr's aliases (`tokyonight`, `dawn`, …). */
 export function themeByName(name: string): ThemeDefinition | null {
-  return THEMES.find((entry) => entry.name === name) ?? null
+  const canonical = canonicalThemeName(name) ?? name
+  return THEMES.find((entry) => entry.name === canonical) ?? null
 }
 
 /**
@@ -276,6 +335,129 @@ export function resolveTheme(themeName: string, overrides: ThemeConfig, defaults
 
   const out = { ...named.colors } as Record<string, number>
   for (const [key, value] of Object.entries(overrides)) {
+    if (value !== (defaults as unknown as Record<string, number>)[key]) out[key] = value
+  }
+  return out as unknown as ThemeConfig
+}
+
+// ---------------------------------------------------------------------------
+// herdr's theme runtime: auto-switch, `theme.custom` tokens, `ui.accent`
+// ---------------------------------------------------------------------------
+
+/** The outer terminal's appearance, as `CSI ? 996 n` or its OSC 11 background says. */
+export type HostAppearance = 'dark' | 'light'
+
+/** herdr's `sibling_theme_names`: the dark and light halves of a theme family. */
+export function siblingThemeNames(name: string): [string, string] {
+  const families: readonly [string, string][] = [
+    ['catppuccin', 'catppuccin-latte'],
+    ['tokyo-night', 'tokyo-night-day'],
+    ['gruvbox', 'gruvbox-light'],
+    ['one-dark', 'one-light'],
+    ['solarized', 'solarized-light'],
+    ['kanagawa', 'kanagawa-lotus'],
+    ['rose-pine', 'rose-pine-dawn']
+  ]
+  const canonical = canonicalThemeName(name)
+  const family = families.find(([dark, light]) => canonical === dark || canonical === light)
+  return family === undefined ? [name, name] : [family[0], family[1]]
+}
+
+/**
+ * The theme name in force (herdr's `resolve_effective_theme`).
+ *
+ * Without `auto_switch` it is `theme.name` (empty keeps herdr-ts's palette-index
+ * default). With it, the appearance picks `dark_name` / `light_name`, each defaulting to
+ * the matching sibling of `theme.name` (itself defaulting to herdr's `catppuccin`); an
+ * unknown appearance counts as dark, as in herdr.
+ */
+export function effectiveThemeName(config: Config, appearance: HostAppearance | null): string {
+  const select = config.themeSelect
+  if (!select.autoSwitch) return config.themeName
+  const [dark, light] = siblingThemeNames(config.themeName.length === 0 ? 'catppuccin' : config.themeName)
+  return (appearance ?? 'dark') === 'light' ? (select.lightName ?? light) : (select.darkName ?? dark)
+}
+
+/** herdr's named colours, as palette indices (ratatui's numbering). */
+const NAMED_COLORS: Readonly<Record<string, number>> = {
+  black: 0, red: 1, green: 2, yellow: 3, blue: 4, magenta: 5, purple: 5, cyan: 6, gray: 7, grey: 7,
+  darkgray: 8, darkgrey: 8, lightred: 9, lightgreen: 10, lightyellow: 11, lightblue: 12, lightmagenta: 13,
+  lightcyan: 14, white: 15
+}
+
+/**
+ * herdr's `parse_color`: `#rrggbb`, `#rgb`, `rgb(r,g,b)`, a named colour, or a reset
+ * alias (`reset`, `default`, `none`, `transparent` → the terminal default, -1). Anything
+ * else is cyan, as herdr falls back.
+ */
+export function parseThemeColor(text: string): number {
+  const value = text.trim().toLowerCase()
+  if (['reset', 'default', 'none', 'transparent'].includes(value)) return -1
+  const hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/.exec(value)?.[1]
+  if (hex !== undefined) {
+    const full = hex.length === 3 ? hex.split('').map((digit) => digit + digit).join('') : hex
+    return rgb(Number.parseInt(full, 16))
+  }
+  const triple = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(value)
+  if (triple !== null) {
+    const [r, g, b] = [triple[1], triple[2], triple[3]].map((part) => Number(part))
+    if ([r, g, b].every((part) => part !== undefined && part <= 255)) return rgb(((r as number) << 16) | ((g as number) << 8) | (b as number))
+  }
+  return NAMED_COLORS[value] ?? 6
+}
+
+/**
+ * Which of our renderer's roles each herdr token paints.
+ *
+ * herdr's palette has nineteen tokens; our chrome has seventeen roles, and they are not
+ * one-to-one. These are the tokens with a role; the rest (`selection_bg`, `surface1`,
+ * `surface_dim`, `overlay1`, `mauve`, `blue`, `teal`, `peach`) colour surfaces herdr-ts
+ * does not draw, and are parsed but inert (the config schema marks them so).
+ * `panel_bg` is the text drawn on the accent, which is what herdr derives it from.
+ */
+const TOKEN_ROLES: Readonly<Partial<Record<ThemeToken, readonly (keyof ThemeConfig)[]>>> = {
+  accent: ['focusBorder', 'statusBg', 'sidebarActiveBg', 'tabActiveBg'],
+  panel_bg: ['statusFg', 'sidebarActiveFg', 'tabActiveFg'],
+  sidebar_bg: ['sidebarBg'],
+  active_row_bg: ['sidebarActiveBg'],
+  surface0: ['tabIdleBg'],
+  overlay0: ['idleBorder', 'agentIdle'],
+  text: ['paneTitle', 'sidebarFg'],
+  subtext0: ['tabIdleFg'],
+  green: ['agentDone'],
+  yellow: ['agentWorking'],
+  red: ['agentBlocked']
+}
+/** Applied in this order, so `active_row_bg` refines what `accent` set. */
+const TOKEN_ORDER: readonly ThemeToken[] = ['accent', 'panel_bg', 'sidebar_bg', 'active_row_bg', 'surface0', 'overlay0', 'text', 'subtext0', 'green', 'yellow', 'red']
+
+function applyTokens(colors: Record<string, number>, tokens: ThemeTokens): void {
+  for (const token of TOKEN_ORDER) {
+    const value = tokens[token]
+    if (value === undefined) continue
+    const color = parseThemeColor(value)
+    for (const role of TOKEN_ROLES[token] ?? []) colors[role] = color
+  }
+}
+
+/**
+ * Every colour in force for this config: the effective theme (`effectiveThemeName`),
+ * then `theme.custom`, herdr's legacy `ui.accent`, the appearance's `theme.custom.light`
+ * or `.dark` (herdr's order), and finally our explicit palette-index `[theme]` keys.
+ */
+export function resolveConfigTheme(config: Config, defaults: ThemeConfig, appearance: HostAppearance | null = null): ThemeConfig {
+  const name = effectiveThemeName(config, appearance)
+  let base: ThemeConfig = defaults
+  if (name.length > 0) {
+    const fallback = config.themeSelect.autoSwitch && (appearance ?? 'dark') === 'light' ? 'catppuccin-latte' : 'catppuccin'
+    base = (themeByName(name) ?? themeByName(fallback) ?? THEMES[0]!).colors
+  }
+  const out = { ...base } as Record<string, number>
+  const select = config.themeSelect
+  applyTokens(out, select.custom)
+  if (config.ui.accent !== 'cyan' && select.custom.accent === undefined) applyTokens(out, { accent: config.ui.accent })
+  if (select.autoSwitch) applyTokens(out, (appearance ?? 'dark') === 'light' ? select.customLight : select.customDark)
+  for (const [key, value] of Object.entries(config.theme)) {
     if (value !== (defaults as unknown as Record<string, number>)[key]) out[key] = value
   }
   return out as unknown as ThemeConfig

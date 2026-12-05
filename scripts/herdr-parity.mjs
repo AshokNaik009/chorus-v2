@@ -93,16 +93,29 @@ const cliSource = read(join(repo, 'packages', 'client', 'src', 'herdr-cli.ts'))
 const CLI_HAVE = new Set([...cliSource.matchAll(/path: \[([^\]]+)\]/g)].map((m) => [...m[1].matchAll(/'([^']+)'/g)].map((w) => w[1]).join(' ')))
 
 const configSource = read(join(repo, 'packages', 'core', 'src', 'config.ts'))
-const schemaBlock = configSource.slice(configSource.indexOf('const SCHEMA'), configSource.indexOf('const FIELD_PATHS'))
+// The schema is `FIELDS`, one `f('<key>', <type>, <path>, { aliases, parsed, apply })`
+// per line. A key with `parsed: '<reason>'` is read and validated but has no effect
+// yet; it is reported as parsed and not counted as done.
 const tsKeys = new Set()
+const parsedKeys = new Map()
+const aliasKeys = new Map()
 {
-  // Tables are `    key: 'general',` on a line of their own; fields are `{ key: … }`.
-  let table = ''
-  for (const line of schemaBlock.split('\n')) {
-    const tableMatch = /^ {4}key: '([a-z-]+)'/.exec(line)
-    if (tableMatch) { table = tableMatch[1]; continue }
-    const fieldMatch = /\{ key: '([a-z-]+)'/.exec(line)
-    if (fieldMatch && table) tsKeys.add(`${table}.${fieldMatch[1]}`.replace(/-/g, '_'))
+  const fieldsBlock = configSource.slice(configSource.indexOf('const FIELDS'))
+  const soundAgents = [...(/export const SOUND_AGENT_KEYS = \[([^\]]+)\]/.exec(configSource)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+  for (const line of fieldsBlock.split('\n')) {
+    if (/^\]/.test(line)) break
+    // `...SOUND_AGENT_KEYS.map((agent) => f(`ui.sound.agents.${agent}`, …))`
+    const templated = /^\s*\.\.\.SOUND_AGENT_KEYS\.map\(\(agent\) => f\(`([a-z_.]+)\$\{agent\}`/.exec(line)
+    const names = templated ? soundAgents.map((agent) => `${templated[1]}${agent}`) : [/^\s*f\('([^']+)'/.exec(line)?.[1]].filter(Boolean)
+    if (names.length === 0) continue
+    const parsed = /parsed: (?:'([^']+)'|([A-Z_]+))/.exec(line)
+    const reason = parsed === null ? null : parsed[1] ?? (new RegExp(`const ${parsed[2]} = '([^']+)'`).exec(configSource)?.[1] ?? parsed[2])
+    const aliases = [.../aliases: \[([^\]]*)\]/.exec(line)?.[1].matchAll(/'([^']+)'/g) ?? []].map((m) => m[1])
+    for (const name of names) {
+      tsKeys.add(name)
+      if (reason !== null) parsedKeys.set(name, reason)
+      if (aliases.length > 0) aliasKeys.set(name, aliases)
+    }
   }
 }
 
@@ -110,7 +123,8 @@ const tsKeys = new Set()
 const tally = (rows) => {
   const inScope = rows.filter((r) => r.status !== 'excluded')
   const done = inScope.filter((r) => r.status === 'done').length
-  return { done, total: inScope.length, excluded: rows.length - inScope.length, pct: inScope.length ? Math.round((100 * done) / inScope.length) : 0 }
+  const parsed = inScope.filter((r) => r.status === 'parsed').length
+  return { done, parsed, total: inScope.length, excluded: rows.length - inScope.length, pct: inScope.length ? Math.round((100 * done) / inScope.length) : 0 }
 }
 const status = (have, ...texts) => {
   const why = exclusion(...texts)
@@ -119,10 +133,12 @@ const status = (have, ...texts) => {
 
 const methodRows = herdrMethods.map((name) => ({ name, ...status(tsMethods.has(name), name) }))
 const eventRows = herdrEvents.map((name) => ({ name, ...status(tsEvents.has(name), name) }))
-const keyRows = herdrKeys.map((k) => ({
-  name: k.key, section: k.section,
-  ...status(tsKeys.has(k.key), k.key, k.section, /^windows only/i.test(k.description ?? '') ? 'Windows only' : '')
-}))
+const keyRows = herdrKeys.map((k) => {
+  const row = { name: k.key, section: k.section, ...status(tsKeys.has(k.key), k.key, k.section, /^windows only/i.test(k.description ?? '') ? 'Windows only' : '') }
+  if (row.status === 'done' && parsedKeys.has(k.key)) return { ...row, status: 'parsed', note: parsedKeys.get(k.key) }
+  if (row.status === 'done' && aliasKeys.has(k.key)) return { ...row, note: `alias: ${aliasKeys.get(k.key).map((a) => `\`${a}\``).join(', ')}` }
+  return row
+})
 const cliRows = herdrCli.map((c) => ({ name: c.leaf, section: c.section, ...status(CLI_HAVE.has(c.leaf), c.leaf, c.section) }))
 
 // `herdr api schema` prints the schema bundled in assets/herdr/; it must be herdr's
@@ -146,7 +162,7 @@ const surfaces = [
 ]
 const all = surfaces.reduce((acc, [, t]) => ({ done: acc.done + t.done, total: acc.total + t.total }), { done: 0, total: 0 })
 
-const mark = { done: '**done**', missing: '—', excluded: 'excluded' }
+const mark = { done: '**done**', missing: '—', excluded: 'excluded', parsed: 'parsed' }
 const table = (rows, withSection) => {
   const head = withSection ? '| Section | Item | Status | Note |\n|---|---|---|---|' : '| Item | Status | Note |\n|---|---|---|'
   const body = rows.map((r) => withSection
@@ -168,13 +184,17 @@ remote (phase 6) and the mobile layout.
 
 ## Summary
 
-| Surface | Done | In scope | % | Excluded |
-|---|---|---|---|---|
-${surfaces.map(([name, t]) => `| ${name} | ${t.done} | ${t.total} | ${t.pct}% | ${t.excluded} |`).join('\n')}
-| **All** | **${all.done}** | **${all.total}** | **${Math.round((100 * all.done) / all.total)}%** | |
+| Surface | Done | In scope | % | Excluded | Parsed only |
+|---|---|---|---|---|---|
+${surfaces.map(([name, t]) => `| ${name} | ${t.done} | ${t.total} | ${t.pct}% | ${t.excluded} | ${t.parsed} |`).join('\n')}
+| **All** | **${all.done}** | **${all.total}** | **${Math.round((100 * all.done) / all.total)}%** | | |
 
-Not yet measured here: keybinding entries, agent manifests and integrations, modes and
-overlays. Those land with phases 16–18.
+*Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
+yet (the note says why, or which phase brings it). They are in the denominator and not
+in *Done*.
+
+Not yet measured here: agent manifests and integrations, modes and overlays. Those
+land with phases 17–18. Keybinding entries are the \`keys.*\` rows below.
 
 ## Socket API methods
 
@@ -196,14 +216,16 @@ ${table(cliRows, true)}
 
 ## Config keys
 
-herdr-ts keys are kebab-case in its own tables; they are compared after \`-\` → \`_\`.
+Read from \`FIELDS\` in \`packages/core/src/config.ts\`. A key is **done** when it has a
+real effect; **parsed** when it is read and validated only. Our older kebab-case keys
+load as aliases of the herdr key they match (noted on its row).
 
 ${table(keyRows, true)}
 
 ## herdr-ts only
 
-Kept, not counted. Config keys with no herdr name become aliases or herdr-ts extensions
-in phase 16.
+Kept, not counted. Config keys here are not in herdr's config reference (two are herdr legacy keys it still reads); aliases of herdr keys are
+noted on the herdr key's row instead.
 
 - Methods: ${tsOnlyMethods.map((m) => `\`${m}\``).join(', ')}
 - Config keys: ${tsOnlyKeys.map((k) => `\`${k}\``).join(', ')}

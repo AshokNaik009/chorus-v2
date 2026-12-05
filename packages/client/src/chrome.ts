@@ -23,7 +23,7 @@ import {
   type Rect,
   type Style
 } from '@leap-chorus/tui'
-import { DEFAULT_CONFIG, resolveTheme, type Config } from '@leap-chorus/core'
+import { DEFAULT_CONFIG, resolveConfigTheme, type Config, type HostAppearance } from '@leap-chorus/core'
 import type { GitRepoSummary, SessionStateSnapshot, WorkspaceRecord } from '@leap-chorus/protocol'
 import {
   agentEntries,
@@ -209,11 +209,12 @@ export interface Palette {
  */
 export const CARD_SURFACE = 235
 
-export function paletteOf(config: Config): Palette {
-  // A named theme supplies the colours; explicit `[theme]` keys override it. Resolved
-  // here, at the one place colours become styles, so nothing downstream has to know a
-  // theme exists.
-  const theme = resolveTheme(config.themeName, config.theme, DEFAULT_CONFIG.theme)
+export function paletteOf(config: Config, appearance: HostAppearance | null = null): Palette {
+  // A named theme supplies the colours; herdr's `theme.custom` tokens and `ui.accent`
+  // refine it, and explicit `[theme]` keys override it. Resolved here, at the one place
+  // colours become styles, so nothing downstream has to know a theme exists.
+  // `appearance` is the outer terminal's, for `theme.auto_switch`.
+  const theme = resolveConfigTheme(config, DEFAULT_CONFIG.theme, appearance)
   return {
     focusBorder: style({ fg: theme.focusBorder }),
     idleBorder: style({ fg: theme.idleBorder }),
@@ -313,6 +314,11 @@ const DIRTY_MARK = '*'
 const NO_SUMMARIES: ReadonlyMap<string, GitRepoSummary> = new Map()
 
 export interface SidebarOptions {
+  /**
+   * herdr's `ui.agent_panel_sort`: `spaces` keeps workspace order, `priority` puts the
+   * agents that want the user first (blocked, finished, working, idle, unknown).
+   */
+  readonly agentSort?: 'spaces' | 'priority'
   /** Screen row the pointer is over, or -1. */
   readonly hoverRow?: number
   /**
@@ -438,7 +444,7 @@ export function renderSidebar(
   // it — including when the list above it is empty and that blank is the card's floor.
   y = blankRow(strip, y, palette.card)
   y = actionRow(strip, y)
-  y = agentsCard(strip, state, y, hoverEnabled)
+  y = agentsCard(strip, state, y, hoverEnabled, options.agentSort ?? 'spaces')
 
   // The `«` sits at the bottom, on the edge it collapses towards, where herdr puts it:
   // out of the way of the list. It and the grip both read the style already on the cell,
@@ -684,8 +690,14 @@ function actionRow(strip: Strip, y: number): number {
  * Worst state first, so a blocked agent is at the top of the list rather than wherever
  * it happens to live.
  */
-function agentsCard(strip: Strip, state: SessionStateSnapshot, startY: number, hoverEnabled: boolean): number {
+/** herdr's `tab_attention_priority`, with our `done` standing in for an unseen idle. */
+const ATTENTION: Readonly<Record<string, number>> = { blocked: 4, done: 3, working: 2, idle: 1 }
+
+function agentsCard(strip: Strip, state: SessionStateSnapshot, startY: number, hoverEnabled: boolean, sort: 'spaces' | 'priority'): number {
   const entries = agentEntries(state)
+  // A stable sort, so equal priorities keep workspace order. herdr breaks ties by the
+  // most recent state change, which the wire snapshot does not carry.
+  if (sort === 'priority') entries.sort((a, b) => (ATTENTION[b.status ?? ''] ?? 0) - (ATTENTION[a.status ?? ''] ?? 0))
   if (entries.length === 0) return startY
   // The gutter between the two cards, in the sidebar's own background rather than in
   // either card's tint — which is what makes them read as two panels and not as one
@@ -910,26 +922,45 @@ export function renderTabBar(
   area: Rect,
   state: SessionStateSnapshot,
   palette: Palette,
-  hits: HitRegions
+  hits: HitRegions,
+  right?: { readonly segments: readonly { text: string; accent: boolean }[]; readonly separator: string }
 ): void {
   buffer.fill(area, ' ', palette.tabIdle)
   hits.tabBarRow = area.y
   const workspace = state.workspaces.find((entry) => entry.workspaceId === state.activeWorkspaceId)
   if (!workspace) return
 
+  // herdr's `ui.tab_bar_right`, right-aligned with one cell of margin; the tabs give
+  // way to it, so the room left for them ends where it starts.
+  let limit = area.x + area.width
+  if (right !== undefined && right.segments.length > 0) {
+    const pieces = right.segments
+    const width = pieces.reduce((total, piece) => total + piece.text.length, 0) + right.separator.length * (pieces.length - 1)
+    let rx = Math.max(area.x, area.x + area.width - 1 - width)
+    limit = rx
+    pieces.forEach((piece, index) => {
+      if (index > 0) {
+        buffer.writeString(rx, area.y, right.separator, palette.tabIdle, area.x + area.width)
+        rx += right.separator.length
+      }
+      buffer.writeString(rx, area.y, piece.text, piece.accent ? palette.tabActive : palette.tabIdle, area.x + area.width)
+      rx += piece.text.length
+    })
+  }
+
   let x = area.x
   for (const tab of tabsOf(state, workspace.workspaceId)) {
     const selected = tab.tabId === workspace.activeTabId
     const text = ` ${tabTitle(tab)} `
-    if (x + text.length > area.x + area.width) break
-    buffer.writeString(x, area.y, text, selected ? palette.tabActive : palette.tabIdle, area.x + area.width)
+    if (x + text.length > limit) break
+    buffer.writeString(x, area.y, text, selected ? palette.tabActive : palette.tabIdle, limit)
     hits.tabSpans.push({ x, end: x + text.length, tabId: tab.tabId })
     x += text.length
   }
 
   const plus = ' + '
-  if (x + plus.length <= area.x + area.width) {
-    buffer.writeString(x, area.y, plus, palette.tabIdle, area.x + area.width)
+  if (x + plus.length <= limit) {
+    buffer.writeString(x, area.y, plus, palette.tabIdle, limit)
     hits.newTabSpan = { x, end: x + plus.length }
   }
 }

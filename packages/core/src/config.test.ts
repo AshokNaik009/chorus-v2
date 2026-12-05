@@ -50,7 +50,7 @@ function fixtureFor(key: string): unknown {
 describe('validation', () => {
   it('reports an unknown section by name', () => {
     const { problems } = validateConfig({ nonsense: {} })
-    expect(problems).toEqual([{ kind: 'unknown-key', path: 'nonsense', message: 'unknown section [nonsense]' }])
+    expect(problems).toEqual([{ kind: 'unknown-key', path: 'nonsense', message: 'unknown config section [nonsense]; ignoring section' }])
   })
 
   it('reports an unknown key by full dotted path', () => {

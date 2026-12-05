@@ -68,6 +68,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'client.repaint', summary: 'Force a full repaint', scope: 'client' },
   { name: 'client.reload-config', summary: 'Re-read the config file', scope: 'client' },
   { name: 'client.toggle-sidebar', summary: 'Show or hide the workspace sidebar', scope: 'client' },
+  { name: 'client.collapse-sidebar', summary: 'Collapse or expand the sidebar (ui.sidebar_collapsed_mode)', scope: 'client' },
   { name: 'client.send-prefix', summary: 'Send the prefix key to the focused pane', scope: 'client' }
 ]
 

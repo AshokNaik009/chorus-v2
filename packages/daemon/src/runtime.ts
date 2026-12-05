@@ -79,6 +79,17 @@ export interface RuntimeOptions {
   readonly shell?: string
   /** Lines of scrollback each pane keeps. */
   readonly scrollback?: number
+  /**
+   * herdr's `terminal.shell_mode`: whether a pane's shell starts as a login shell
+   * (`-l`). `auto` is login on macOS only, as herdr's. Absent means `non_login`, so a
+   * runtime built by a test spawns exactly what it names.
+   */
+  readonly shellMode?: 'auto' | 'login' | 'non_login'
+  /**
+   * herdr's `server.headless_cols` / `headless_rows`: the size a pane starts at before
+   * any client has sized it. Absent means 80x24.
+   */
+  readonly initialSize?: { readonly cols: number; readonly rows: number }
   /** Called after every accepted mutation, with the new revision. */
   onChange?(revision: number): void
   /** Injected in tests so persistence can be observed without a timer. */
@@ -132,6 +143,13 @@ export class SessionRuntime {
     this.state = state
     this.publicIds = new PublicIds(() => this.state, persistedIds)
     this.restoreRepairs = repairs
+    this.settings = {
+      shell: options.shell === undefined || options.shell.length === 0 ? undefined : options.shell,
+      shellMode: options.shellMode ?? 'non_login',
+      scrollback: options.scrollback,
+      cols: options.initialSize?.cols ?? INITIAL_PANE_COLS,
+      rows: options.initialSize?.rows ?? INITIAL_PANE_ROWS
+    }
     this.detector = options.detector ?? new AgentDetector()
     this.startDetectionPoll()
   }
@@ -210,26 +228,67 @@ export class SessionRuntime {
     }
   }
 
+  /**
+   * The spawn settings a config reload may change (`server.reload_config`): they apply
+   * to panes spawned from now on, as herdr's do. Running panes are left alone.
+   */
+  private settings: {
+    shell: string | undefined
+    shellMode: 'auto' | 'login' | 'non_login'
+    scrollback: number | undefined
+    cols: number
+    rows: number
+  } = { shell: undefined, shellMode: 'non_login', scrollback: undefined, cols: INITIAL_PANE_COLS, rows: INITIAL_PANE_ROWS }
+
+  /** Apply reloaded spawn settings; see `settings`. */
+  applySettings(next: {
+    readonly shell?: string
+    readonly shellMode?: 'auto' | 'login' | 'non_login'
+    readonly scrollback?: number
+    readonly initialSize?: { readonly cols: number; readonly rows: number }
+    /** Resolved `terminal.new_cwd`, or null for follow. */
+    readonly newCwd?: string | null
+  }): void {
+    if ('shell' in next) this.settings.shell = next.shell === undefined || next.shell.length === 0 ? undefined : next.shell
+    if (next.shellMode !== undefined) this.settings.shellMode = next.shellMode
+    if ('scrollback' in next) this.settings.scrollback = next.scrollback
+    if (next.initialSize !== undefined) {
+      this.settings.cols = next.initialSize.cols
+      this.settings.rows = next.initialSize.rows
+    }
+    if (next.newCwd !== undefined) this.state.newCwd = next.newCwd
+  }
+
+  /** The size a pane gets before a client sizes it (`server.headless_*`). */
+  get initialPaneSize(): { cols: number; rows: number } {
+    return { cols: this.settings.cols, rows: this.settings.rows }
+  }
+
   /** Give a pane a PTY and bind it. Never throws: a pane with no shell is still a pane. */
   private spawnFor(pane: Pane): void {
     if (this.disposed) return
+    const shell = this.settings.shell
+    const mode = this.settings.shellMode
+    // herdr starts its own shell as a login shell when asked (`auto`: on macOS); a pane
+    // given a command or arguments runs exactly those.
+    const login = pane.command === null && pane.args.length === 0 && (mode === 'login' || (mode === 'auto' && process.platform === 'darwin'))
     try {
       const session = this.sessions.create({
-        cols: INITIAL_PANE_COLS,
-        rows: INITIAL_PANE_ROWS,
+        cols: this.settings.cols,
+        rows: this.settings.rows,
         cwd: pane.cwd,
         ...(pane.command === null
-          ? this.options.shell === undefined || this.options.shell.length === 0
+          ? shell === undefined
             ? {}
-            : { command: this.options.shell }
+            : { command: shell }
           : { command: pane.command }),
-        ...(pane.args.length === 0 ? {} : { args: pane.args }),
+        ...(pane.args.length === 0 ? (login ? { args: ['-l'] } : {}) : { args: pane.args }),
         env: this.options.claudeMods?.environment(
           this.state.workspaceOfPane(pane.id)?.claudeMods === true,
           pane.cwd,
           { ...this.paneEnv(pane), ...pane.env, ...this.herdrEnv(pane) }
         ) ?? { ...this.paneEnv(pane), ...pane.env, ...this.herdrEnv(pane) },
-        ...(this.options.scrollback === undefined ? {} : { scrollback: this.options.scrollback })
+        ...(this.settings.scrollback === undefined ? {} : { scrollback: this.settings.scrollback })
       })
       // Bound directly rather than through `dispatch`, because this runs *inside* an
       // action's effects and re-entering the reducer there would interleave revisions.

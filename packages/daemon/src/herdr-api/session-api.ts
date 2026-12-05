@@ -175,6 +175,11 @@ export function notificationShow(context: HerdrContext, params: Params): Result 
   if (position !== undefined && position !== null && !(POSITIONS as readonly unknown[]).includes(position)) {
     throw fail('invalid_request', `unknown variant \`${String(position)}\`, expected one of top-left, top-right, bottom-left, bottom-right`)
   }
+  // herdr's `ui.toast.delivery` decides first: `off` refuses, and `terminal` / `system`
+  // are for agent notifications only, so an API toast has no client surface to use.
+  const delivery = context.toastDelivery?.() ?? 'herdr'
+  if (delivery === 'off') return { type: 'notification_show', shown: false, reason: 'disabled' }
+  if (delivery !== 'herdr') return { type: 'notification_show', shown: false, reason: 'no_foreground_client' }
   const shell = shellOf(context)
   const now = Date.now()
   if (shell.lastNotificationAt !== null && now - shell.lastNotificationAt < NOTIFICATION_RATE_LIMIT_MS) {
@@ -205,8 +210,8 @@ export function windowTitle(context: HerdrContext, params: Params, set: boolean)
     title = sanitizeWindowTitle(str(params, 'title'))
     if (title === null) throw fail('invalid_params', 'window title is empty')
   }
-  // An explicit title holds until cleared; clearing hands the title back to the terminal
-  // (herdr restores `ui.window_title`, which we do not have).
+  // An explicit title holds until cleared; clearing hands the title back to the
+  // client, which restores `ui.window_title` (or leaves the terminal's own when empty).
   shellOf(context).apiWindowTitle = title
   const changed = context.toShellClients({ type: 'event', event: 'client.window_title', title }) > 0
   return { type: 'client_window_title', changed, reason: changed ? (set ? 'set' : 'cleared') : 'no_foreground_client' }

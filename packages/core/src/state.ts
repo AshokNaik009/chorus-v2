@@ -50,6 +50,13 @@ export class AppState {
   readonly ids: IdSource
   readonly defaultCwd: string
   readonly now: () => number
+  /**
+   * herdr's `terminal.new_cwd` when it is not `follow`: the directory every new
+   * workspace, tab and split starts in when the caller names none. Null means follow
+   * (inherit the source pane's or workspace's cwd), the default. Resolved by the daemon,
+   * which knows `$HOME` and its own cwd.
+   */
+  newCwd: string | null = null
 
   constructor(options: AppStateOptions) {
     this.ids = options.ids

@@ -47,6 +47,8 @@ export interface HerdrHost {
   integrations(): IntegrationOptions
   /** herdr's `worktrees.directory`, expanded. */
   worktreeDirectory(): string
+  /** herdr's `ui.toast.delivery`; absent means `herdr`. */
+  toastDelivery?(): 'off' | 'herdr' | 'terminal' | 'system'
   /** Send to the attached TUIs (herdr's client shells); how many received it. */
   toShellClients(event: EventMessage): number
 }
@@ -196,7 +198,9 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     const result = context.reloadConfig()
     return {
       type: 'config_reload',
-      status: result.ok ? (result.problems.length === 0 ? 'applied' : 'applied_with_warnings') : 'failed',
+      // herdr's `ConfigReloadStatus`: applied, partial (applied with diagnostics), or
+      // failed (unreadable or unparseable; the current config is kept).
+      status: result.ok ? (result.problems.length === 0 ? 'applied' : 'partial') : 'failed',
       diagnostics: result.problems.map((problem) => problem.message)
     }
   },

@@ -152,7 +152,73 @@ export function probeMode(options: ProbeOptions): Promise<ProbeResult> {
   })
 }
 
+/** The outer terminal's light/dark appearance, for herdr's `theme.auto_switch`. */
+export type ScreenAppearance = 'dark' | 'light'
+
+/**
+ * Ask the terminal whether it is dark or light: `CSI ? 996 n` (the colour-scheme
+ * report, answered `CSI ? 997 ; 1 n` dark / `; 2 n` light) and OSC 11 (the background
+ * colour, judged by luminance, as herdr's `inferred_appearance`). herdr sends both
+ * (`terminal_theme.rs`); a terminal that knows neither answers nothing and the caller
+ * treats that as dark, as herdr does.
+ */
+export const APPEARANCE_QUERY = '\x1b[?996n\x1b]11;?\x1b\\'
+const COLOR_SCHEME_REPLY = /\x1b\[\?997;([12])n/g
+const BACKGROUND_REPLY = /\x1b\]11;rgb:([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})\/([0-9a-fA-F]{1,4})(?:\x07|\x1b\\)/g
+
+/** Parse either reply out of a buffer; the colour-scheme report wins over OSC 11. */
+export function parseAppearanceReply(data: string): ScreenAppearance | null {
+  const scheme = [...data.matchAll(COLOR_SCHEME_REPLY)].pop()
+  if (scheme !== undefined) return scheme[1] === '2' ? 'light' : 'dark'
+  const background = [...data.matchAll(BACKGROUND_REPLY)].pop()
+  if (background === undefined) return null
+  const channel = (hex: string): number => Math.round((Number.parseInt(hex, 16) / (16 ** hex.length - 1)) * 255)
+  const [r, g, b] = [background[1], background[2], background[3]].map((hex) => channel(hex as string)) as [number, number, number]
+  // herdr's threshold: perceived luminance (299/587/114) at or above half is light.
+  return r * 299 + g * 587 + b * 114 >= 128_000 ? 'light' : 'dark'
+}
+
+/** Remove appearance replies from input, so they never reach a pane. */
+export function stripAppearanceReplies(data: Buffer): Buffer {
+  const text = data.toString('latin1')
+  if (!text.includes('\x1b[?997;') && !text.includes('\x1b]11;')) return data
+  const stripped = text.replace(COLOR_SCHEME_REPLY, '').replace(BACKGROUND_REPLY, '')
+  return stripped.length === text.length ? data : Buffer.from(stripped, 'latin1')
+}
+
+/** Send the appearance query and wait for an answer, or for the timeout. */
+export function probeAppearance(options: ProbeOptions): Promise<{ appearance: ScreenAppearance | null; leftover: Buffer }> {
+  const timeoutMs = options.timeoutMs ?? 100
+  return new Promise((resolve) => {
+    let buffer = Buffer.alloc(0)
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      options.input.off('data', onData)
+      resolve({ appearance: parseAppearanceReply(buffer.toString('latin1')), leftover: stripAppearanceReplies(buffer) })
+    }
+    const onData = (chunk: Buffer | string): void => {
+      buffer = Buffer.concat([buffer, typeof chunk === 'string' ? Buffer.from(chunk, 'latin1') : chunk])
+      // The colour-scheme report is decisive; OSC 11 alone waits for it until the timeout.
+      if (/\x1b\[\?997;[12]n/.test(buffer.toString('latin1'))) finish()
+    }
+    const timer = setTimeout(finish, timeoutMs)
+    timer.unref()
+    options.input.on('data', onData)
+    options.output.write(APPEARANCE_QUERY)
+  })
+}
+
 export interface ScreenOptions {
+  /** Ask the terminal whether it is light or dark (`theme.auto_switch`). */
+  readonly probeAppearance?: boolean
+  /**
+   * Ask for focus reports (mode 1004), for herdr's `ui.redraw_on_focus_gained` and for
+   * telling whether the user is looking at this terminal.
+   */
+  readonly focusReporting?: boolean
   readonly input?: NodeJS.ReadStream
   readonly output?: NodeJS.WriteStream
   /** Skip the DECRQM probe and force a decision. Used by tests and the benchmark. */
@@ -199,6 +265,8 @@ export const DISABLE_MOUSE = `${CSI}?1006l${CSI}?1002l`
  */
 export const ENABLE_MOUSE_MOTION = `${CSI}?1003h`
 export const DISABLE_MOUSE_MOTION = `${CSI}?1003l`
+export const ENABLE_FOCUS_REPORTING = `${CSI}?1004h`
+export const DISABLE_FOCUS_REPORTING = `${CSI}?1004l`
 export const ENABLE_BRACKETED_PASTE = `${CSI}?2004h`
 export const DISABLE_BRACKETED_PASTE = `${CSI}?2004l`
 
@@ -271,11 +339,22 @@ export class Screen extends EventEmitter<ScreenEvents> {
       synchronized = result.supported
       leftover = result.leftover
     }
+    let appearance: ScreenAppearance | null = null
+    if (options.probeAppearance === true && output.isTTY && input.isTTY) {
+      const result = await probeAppearance({
+        input,
+        output,
+        ...(options.probeTimeoutMs === undefined ? {} : { timeoutMs: options.probeTimeoutMs })
+      })
+      appearance = result.appearance
+      leftover = Buffer.concat([leftover, result.leftover])
+    }
 
     // Whatever is turned on has to be turned off again on the way out, in reverse: a
     // terminal left in mouse-reporting mode makes every click look like garbage typed at
     // whatever shell the user lands back in.
     const restore =
+      (options.focusReporting === true ? DISABLE_FOCUS_REPORTING : '') +
       (options.bracketedPaste === true ? DISABLE_BRACKETED_PASTE : '') +
       (options.mouseMotion === true ? DISABLE_MOUSE_MOTION : '') +
       (options.mouse === true ? DISABLE_MOUSE : '')
@@ -294,6 +373,8 @@ export class Screen extends EventEmitter<ScreenEvents> {
     // client that never asked to know where the buttons are.
     if (options.mouse === true && options.mouseMotion === true) output.write(ENABLE_MOUSE_MOTION)
     if (options.bracketedPaste === true) output.write(ENABLE_BRACKETED_PASTE)
+    if (options.focusReporting === true) output.write(ENABLE_FOCUS_REPORTING)
+    screen.appearance = appearance
 
     input.on('data', (chunk: string | Buffer) => {
       // A string only reaches here when someone else set an encoding on the stream; decode
@@ -322,7 +403,12 @@ export class Screen extends EventEmitter<ScreenEvents> {
     return screen
   }
 
-  private deliverInput(data: Buffer): void {
+  /** What the appearance probe found, or null when not asked or not answered. */
+  appearance: ScreenAppearance | null = null
+
+  private deliverInput(raw: Buffer): void {
+    // A late answer to the appearance probe is the terminal's, not the user's.
+    const data = stripAppearanceReplies(raw)
     if (data.length === 0) return
     if (this.listenerCount('input') === 0) {
       this.inputBacklog.push(data)

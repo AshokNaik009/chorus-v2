@@ -216,7 +216,7 @@ export function applyAction(state: AppState, action: Action): ActionResult {
 function workspaceCreate(state: AppState, action: Extract<Action, { type: 'workspace.create' }>): ActionResult {
   const source = action.sourceWorkspaceId ?? state.activeWorkspaceId
   const inherited = source === null ? null : (state.workspaces.get(source)?.cwd ?? null)
-  const cwd = action.cwd ?? inherited ?? state.defaultCwd
+  const cwd = action.cwd ?? state.newCwd ?? inherited ?? state.defaultCwd
   const created = state.insertWorkspace({
     cwd,
     focus: action.focus ?? true,
@@ -338,7 +338,7 @@ function tabCreate(state: AppState, action: Extract<Action, { type: 'tab.create'
   const workspace = state.workspaces.get(workspaceId)
   if (!workspace) return fail(state, `no workspace ${workspaceId}`)
 
-  const cwd = action.cwd ?? state.panes.get(state.tabs.get(workspace.activeTabId)?.focusedPaneId ?? '')?.cwd ?? workspace.cwd
+  const cwd = action.cwd ?? state.newCwd ?? state.panes.get(state.tabs.get(workspace.activeTabId)?.focusedPaneId ?? '')?.cwd ?? workspace.cwd
   const tabId = state.ids.next('tab')
   const paneId = state.ids.next('pane')
   const pane = createPane({
@@ -453,7 +453,7 @@ function paneSplit(state: AppState, action: Extract<Action, { type: 'pane.split'
 
   const direction = action.direction === 'right' ? 'horizontal' : 'vertical'
   const source = state.panes.get(targetId)
-  const cwd = action.cwd ?? source?.cwd ?? workspace.cwd
+  const cwd = action.cwd ?? state.newCwd ?? source?.cwd ?? workspace.cwd
   const paneId = state.ids.next('pane')
   const pane = createPane({
     id: paneId,

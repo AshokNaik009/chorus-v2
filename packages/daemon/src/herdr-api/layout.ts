@@ -69,7 +69,12 @@ export function areaOf(model: ModelContext): AreaOf {
   return (tab) => {
     // A zoomed tab's focused pane was sized to the whole area; the others are stale.
     const found = tab.zoomed ? sizeOf(tab.focusedPaneId) : size(tab.layout)
-    return found === null ? DEFAULT_VIEWPORT : { x: 0, y: 0, ...found }
+    // No terminal to measure: herdr's headless size (`server.headless_cols/rows`).
+    if (found === null) {
+      const headless = model.runtime.initialPaneSize
+      return headless === undefined ? DEFAULT_VIEWPORT : { x: 0, y: 0, width: headless.cols, height: headless.rows }
+    }
+    return { x: 0, y: 0, ...found }
   }
 }
 

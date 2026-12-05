@@ -83,6 +83,9 @@ describe('the default layout', () => {
   it('a new tab appears in the tab bar and under its workspace in the sidebar', async () => {
     const tui = await startShell()
     tui.command('c')
+    // herdr's `ui.prompt_new_tab_name` (on by default) asks for a name first.
+    await tui.waitForText('new tab')
+    tui.write('\r')
     const screen = await tui.waitForScreen(
       (s) => (s.split('\n')[0]?.slice(SIDEBAR_WIDTH).match(/\d/gu) ?? []).length >= 2,
       'the tab bar never showed a second tab'

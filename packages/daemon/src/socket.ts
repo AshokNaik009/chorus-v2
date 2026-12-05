@@ -10,7 +10,7 @@
 import { chmodSync, existsSync, unlinkSync } from 'node:fs'
 import { createServer, type Server, type Socket } from 'node:net'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, resolve as resolvePath } from 'node:path'
 import {
   ErrorCodes,
   FramedConnection,
@@ -29,6 +29,7 @@ import {
   type ResponseMessage
 } from '@leap-chorus/protocol'
 import { configSearchPaths, loadConfig, type LoadedConfig } from '@leap-chorus/config-loader'
+import type { Config } from '@leap-chorus/core'
 import { DaemonError, errnoOf } from './errors.js'
 import { SessionRuntime, sessionFilePath } from './runtime.js'
 import * as model from './rpc/session-model.js'
@@ -222,7 +223,9 @@ export class DaemonServer {
       ...(options.persistDebounceMs === undefined ? {} : { persistDebounceMs: options.persistDebounceMs }),
       ...(this.config.config.general.cwd.length === 0 ? {} : { defaultCwd: this.config.config.general.cwd }),
       ...(this.config.config.general.shell.length === 0 ? {} : { shell: this.config.config.general.shell }),
-      scrollback: this.config.config.general.scrollback,
+      scrollback: scrollbackLines(this.config.config),
+      shellMode: this.config.config.terminal.shellMode,
+      initialSize: headlessSize(this.config.config),
       ...(options.detector === undefined ? {} : { detector: options.detector }),
       ...detectIntervalOption(options),
       onChange: (revision) => {
@@ -230,6 +233,8 @@ export class DaemonServer {
         this.herdrApi?.modelChanged()
       }
     })
+
+    this.runtime.applySettings({ newCwd: resolveNewCwd(this.config.config.terminal.newCwd) })
 
     this.unsubscribeSessions = this.sessions.subscribe({
       output: (id, sequence) => {
@@ -323,6 +328,7 @@ export class DaemonServer {
           plugins: () => daemon.pluginContext(),
           integrations: () => daemon.integrationOptions(),
           worktreeDirectory: () => daemon.worktreeDirectory(),
+          toastDelivery: () => daemon.configuredToastDelivery(),
           toShellClients: (event) => daemon.toShellClients(event),
           reloadConfig: () => {
             const result = daemon.reloadConfig({})
@@ -388,11 +394,16 @@ export class DaemonServer {
   }
 
   /**
-   * herdr's `worktrees.directory` (default `~/.herdr/worktrees`), expanded against
-   * `$HOME`. The key is not in our config schema yet, so the default is herdr's.
+   * herdr's `worktrees.directory` (default `~/.herdr/worktrees`), expanded as herdr's
+   * `expand_tilde_absolute_path`: `~` against `$HOME`, a relative path against the
+   * daemon's cwd. Read per call, so a reload applies to the next worktree.
    */
+  configuredToastDelivery(): 'off' | 'herdr' | 'terminal' | 'system' {
+    return this.config.config.toast.delivery
+  }
+
   worktreeDirectory(): string {
-    return join(process.env['HOME'] ?? homedir(), '.herdr', 'worktrees')
+    return expandTildeAbsolute(this.config.config.worktreesDirectory)
   }
 
   /**
@@ -657,6 +668,7 @@ export class DaemonServer {
       case 'config.set': {
         const result = agents.configSet(this.modelContext(), params)
         this.config = loadConfig(this.options.configPath === undefined ? {} : { path: this.options.configPath })
+        this.applySpawnSettings()
         this.broadcastAll({ type: 'event', event: 'config.changed', path: this.config.path })
         return { ...result, config: this.config.config }
       }
@@ -664,6 +676,7 @@ export class DaemonServer {
         const result = agents.configSetTheme(this.modelContext(), params)
         // Re-read so every attached client sees the same config, and tell them.
         this.config = loadConfig(this.options.configPath === undefined ? {} : { path: this.options.configPath })
+        this.applySpawnSettings()
         this.broadcastAll({ type: 'event', event: 'config.changed', path: this.config.path })
         return { ...result, config: this.config.config }
       }
@@ -778,6 +791,21 @@ export class DaemonServer {
   }
 
   /**
+   * Hand the spawn-time keys to the runtime after a reload: herdr applies
+   * `[terminal]`, `[server]` and `[advanced]` live, to panes created from now on.
+   */
+  private applySpawnSettings(): void {
+    const config = this.config.config
+    this.runtime.applySettings({
+      shell: config.general.shell,
+      shellMode: config.terminal.shellMode,
+      scrollback: scrollbackLines(config),
+      initialSize: headlessSize(config),
+      newCwd: resolveNewCwd(config.terminal.newCwd)
+    })
+  }
+
+  /**
    * Re-read the config file.
    *
    * Nothing is torn down. The config decides how new panes are spawned and how the
@@ -788,7 +816,14 @@ export class DaemonServer {
   /** @internal */
   reloadConfig(params: Record<string, unknown>) {
     const path = typeof params['path'] === 'string' ? params['path'] : this.options.configPath
-    this.config = loadConfig(path === undefined ? {} : { path })
+    const loaded = loadConfig(path === undefined ? {} : { path })
+    // herdr's `load_live_config`: a file that cannot be read or parsed keeps the
+    // current config ("…; keeping current config") rather than resetting to defaults.
+    // The errors are still reported, and the source kept so a later fix is seen.
+    this.config = loaded.errors.length > 0 && this.config.source !== null
+      ? { ...this.config, errors: loaded.errors.map((error) => `${error}; keeping current config`), problems: [] }
+      : loaded
+    this.applySpawnSettings()
     // The *requested* path, not the loaded one: `loadConfig` reports null for a file
     // that does not exist, and "--config ./new.toml" still names where a write goes.
     this.runtime.setConfigPath(path ?? this.config.path)
@@ -837,4 +872,46 @@ export class DaemonServer {
 /** Type-safe request builder, so clients and tests share one definition of a call. */
 export function request<M extends MethodName>(id: number, method: M, params: MethodParams<M>): RequestMessage<M> {
   return { type: 'req', id, method, params }
+}
+
+/**
+ * Scrollback lines for a new pane.
+ *
+ * herdr bounds scrollback in bytes (`advanced.scrollback_limit_bytes`, ghostty's page
+ * memory); xterm bounds it in rows. When the herdr key is written it is converted at
+ * ghostty's 8 bytes a cell over the headless width (10 MB at 120 columns is ~10,400
+ * rows); otherwise `general.scrollback` rows apply as before.
+ */
+export function scrollbackLines(config: Config): number {
+  if (config.scrollbackLimitBytes === null) return config.general.scrollback
+  const cols = headlessSize(config).cols
+  return Math.max(0, Math.min(1_000_000, Math.floor(config.scrollbackLimitBytes / (8 * cols))))
+}
+
+/** herdr's `headless_size`: the configured size, or 120x40 when either is zero. */
+export function headlessSize(config: Config): { cols: number; rows: number } {
+  const { headlessCols, headlessRows } = config.server
+  return headlessCols === 0 || headlessRows === 0 ? { cols: 120, rows: 40 } : { cols: headlessCols, rows: headlessRows }
+}
+
+/** herdr's `resolve_new_terminal_cwd` for the fixed policies; null is `follow`. */
+export function resolveNewCwd(policy: string): string | null {
+  const value = policy.trim()
+  if (value === '' || value === 'follow') return null
+  const home = process.env['HOME'] ?? homedir()
+  if (value === 'home') return home
+  if (value === 'current') return process.cwd()
+  return expandTilde(policy)
+}
+
+function expandTilde(path: string): string {
+  const home = process.env['HOME'] ?? homedir()
+  if (path === '~') return home
+  if (path.startsWith('~/')) return join(home, path.slice(2))
+  return path
+}
+
+function expandTildeAbsolute(path: string): string {
+  const expanded = expandTilde(path)
+  return isAbsolute(expanded) ? expanded : resolvePath(process.cwd(), expanded)
 }

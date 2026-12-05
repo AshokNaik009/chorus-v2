@@ -9,9 +9,9 @@
  * A missing config file is not an error. It is the normal case.
  */
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { validateConfig, type Config, type ConfigProblem } from '@leap-chorus/core'
 import { TomlError, parseToml } from './toml.js'
 
@@ -22,20 +22,32 @@ export const CONFIG_FILE_NAME = 'config.toml'
  *
  * `$LEAP_CHORUS_CONFIG` names a file directly and skips the search — which is also what makes
  * the config tests hermetic, since they can point it at a temp directory rather than at
- * whatever the developer happens to have in `~/.config`.
+ * whatever the developer happens to have in `~/.config`. herdr's `$HERDR_CONFIG_PATH`
+ * does the same, second.
+ *
+ * After ours, herdr's own location (`config_path()` in herdr's `src/config/io.rs`:
+ * `$XDG_CONFIG_HOME/herdr/config.toml`, else `~/.config/herdr/config.toml`), so a herdr
+ * user's file loads as it is (PHASE-14 decision 2). Ours come first so a machine with
+ * both keeps the file it has been using.
  */
 export function configSearchPaths(env: NodeJS.ProcessEnv = process.env): string[] {
   const explicit = env['LEAP_CHORUS_CONFIG']
   if (explicit !== undefined && explicit.length > 0) return [resolve(explicit)]
+  const herdrExplicit = env['HERDR_CONFIG_PATH']
+  if (herdrExplicit !== undefined && herdrExplicit.length > 0) return [resolve(herdrExplicit)]
 
   const paths: string[] = []
+  const home = env['HOME'] !== undefined && env['HOME'].length > 0 ? env['HOME'] : homedir()
   const xdg = env['XDG_CONFIG_HOME']
-  if (xdg !== undefined && xdg.length > 0 && isAbsolute(xdg)) paths.push(join(xdg, 'leap-chorus', CONFIG_FILE_NAME))
-  else paths.push(join(homedir(), '.config', 'leap-chorus', CONFIG_FILE_NAME))
+  const configHome = xdg !== undefined && xdg.length > 0 && isAbsolute(xdg) ? xdg : join(homedir(), '.config')
+  paths.push(join(configHome, 'leap-chorus', CONFIG_FILE_NAME))
 
   const dataDir = env['LEAP_CHORUS_DATA_DIR']
   if (dataDir !== undefined && dataDir.length > 0) paths.push(join(resolve(dataDir), CONFIG_FILE_NAME))
   else paths.push(join(homedir(), '.leap-chorus', CONFIG_FILE_NAME))
+
+  // herdr reads `$XDG_CONFIG_HOME` as given and otherwise `$HOME/.config`.
+  paths.push(xdg !== undefined && xdg.length > 0 ? join(xdg, 'herdr', CONFIG_FILE_NAME) : join(home, '.config', 'herdr', CONFIG_FILE_NAME))
   return paths
 }
 
@@ -104,7 +116,48 @@ export function parseSource(source: string, path: string | null): LoadedConfig {
     }
   }
   const { config, problems } = validateConfig(document)
-  return { config, path, problems, errors: [], source }
+  const resolved = resolveSoundPaths(config, path)
+  return { config: resolved.config, path, problems: [...problems, ...resolved.problems], errors: [], source }
+}
+
+/**
+ * herdr's sound-file rules (`SoundConfig::diagnostics`, `resolve_config_relative_path`):
+ * a relative path is relative to the config file's directory; a path that is not an
+ * existing file is reported and the bundled sound is used instead.
+ */
+function resolveSoundPaths(config: Config, configPath: string | null): { config: Config; problems: ConfigProblem[] } {
+  const problems: ConfigProblem[] = []
+  const base = configPath === null ? process.cwd() : dirname(configPath)
+  const check = (field: string, value: string): string => {
+    if (value.length === 0) return value
+    const resolvedPath = isAbsolute(value) ? value : join(base, value)
+    // herdr also insists on `.mp3`, because it decodes the file itself; ours goes to the
+    // platform's player (`sound.ts`), which takes what it takes, so the format is not
+    // checked and a `sound.done-path = "x.wav"` that worked before still does.
+    let stats: ReturnType<typeof statSync> | undefined
+    try {
+      stats = statSync(resolvedPath)
+    } catch {
+      stats = undefined
+    }
+    if (stats === undefined) {
+      problems.push({ kind: 'warning', path: field, message: `missing sound file: ${field} = ${value} resolves to ${resolvedPath}; using default sound` })
+      return ''
+    }
+    if (!stats.isFile()) {
+      problems.push({ kind: 'warning', path: field, message: `invalid sound file: ${field} = ${value} resolves to ${resolvedPath}; using default sound` })
+      return ''
+    }
+    return resolvedPath
+  }
+  const sound = config.sound
+  const next = {
+    ...sound,
+    path: check('ui.sound.path', sound.path),
+    donePath: check('ui.sound.done_path', sound.donePath),
+    blockedPath: check('ui.sound.request_path', sound.blockedPath)
+  }
+  return { config: { ...config, sound: next }, problems }
 }
 
 function defaultRead(path: string): string {

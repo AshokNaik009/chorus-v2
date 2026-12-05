@@ -119,29 +119,33 @@ export function paneTitle(pane: PaneRecord): string {
 }
 
 /**
- * One glyph per agent state.
+ * One glyph per agent state: herdr's `status_icon`, in the style `ui.status_indicators`
+ * picks.
  *
- * Duplicated from `core`'s `AGENT_STATUS_GLYPH` rather than imported, because this
- * reads a `PaneRecord` off the wire and `core` reads a `Pane` — and the wire type
- * deliberately allows a status this build has never heard of. An unknown value falls
- * back to `?` instead of drawing nothing, which is what the optional-enum rule in the
- * protocol asks of a client.
+ * `dots` (herdr's default) is a hollow dot for idle and a solid one for every active
+ * state, leaving colour to say which; `symbols` gives each state its own shape, for a
+ * monochrome terminal or a reader who cannot tell the colours apart. An unknown status
+ * draws `·` rather than nothing, which is what the optional-enum rule in the protocol
+ * asks of a client.
+ *
+ * Duplicated in spirit from `core`'s `AGENT_STATUS_GLYPH` rather than imported, because
+ * this reads a `PaneRecord` off the wire and `core` reads a `Pane`.
  */
-const STATUS_GLYPHS: Readonly<Record<string, string>> = {
-  // **The fill is the state.** Hollow idle, solid working, ringed blocked — one shape
-  // per state, so the dot carries the state and its *colour* is free to carry identity,
-  // which is what `palette.ts` spends it on. `·`, `*` and `!` said the same three
-  // things in three unrelated shapes and left colour as the only real channel.
-  idle: '○',
-  working: '●',
-  blocked: '◉',
-  unknown: '?',
-  done: '✓'
+const STATUS_GLYPHS: Readonly<Record<'dots' | 'symbols', Readonly<Record<string, string>>>> = {
+  dots: { idle: '○', working: '●', blocked: '●', done: '●', unknown: '·' },
+  symbols: { idle: '○', working: '◐', blocked: '×', done: '✓', unknown: '·' }
+}
+
+let statusStyle: 'dots' | 'symbols' = 'symbols'
+
+/** Set from `ui.status_indicators` whenever the config is applied. */
+export function setStatusIndicatorStyle(style: 'dots' | 'symbols'): void {
+  statusStyle = style
 }
 
 export function agentGlyph(status: string | null | undefined): string | null {
   if (status === null || status === undefined) return null
-  return STATUS_GLYPHS[status] ?? '?'
+  return STATUS_GLYPHS[statusStyle][status] ?? '·'
 }
 
 /** `claude *`, or null when the pane is not running an agent. */

@@ -37,6 +37,7 @@ import type {
   IntegrationInstallResult,
   IntegrationListResult,
   PaneRecord,
+  TabRecord,
   SessionStateSnapshot,
   TerminalSnapshot,
   WireLayoutNode
@@ -63,8 +64,12 @@ import {
   COMMANDS,
   DEFAULT_CONFIG,
   splitBorders,
+  parseWindowTitle,
+  SOUND_AGENT_ALIASES,
+  CJK_IME_AGENT_NAMES,
   type Config,
-  type ConfigProblem
+  type ConfigProblem,
+  type HostAppearance
 } from '@leap-chorus/core'
 import {
   InputDecoder,
@@ -80,7 +85,7 @@ import {
   type Key,
   type MouseEvent
 } from '@leap-chorus/input'
-import { encodeWritePayload } from '@leap-chorus/protocol'
+import { ATTR_INVERSE, encodeWritePayload } from '@leap-chorus/protocol'
 import {
   EMPTY_STATE,
   activeTab,
@@ -95,6 +100,7 @@ import {
   workspaceTitle,
   tabsOf,
   visiblePanes,
+  setStatusIndicatorStyle,
   type VisiblePane
 } from './model.js'
 import { ConfirmDialog, confirmArea, type ConfirmOutcome } from './confirm.js'
@@ -106,6 +112,13 @@ import {
   type PromptOutcome
 } from './prompt.js'
 import { playSound, type SoundKind } from './sound.js'
+import {
+  TabBarRight,
+  renderWindowTitle,
+  showSystemNotification,
+  terminalNotificationSequence,
+  windowTitleSequence
+} from './herdr-ui.js'
 import type { ScmOutcome } from './scm.js'
 import { drawerCommand, drawerMenu } from './drawers.js'
 import { editorArgs, explainNoEditor, resolveExternalEditor, type ExternalEditor } from './editor.js'
@@ -206,6 +219,8 @@ export interface AppOptions {
   readonly autoRender?: boolean
   /** Start from this config instead of asking the daemon. Tests only. */
   readonly config?: Config
+  /** The outer terminal's appearance, probed at startup, for `theme.auto_switch`. */
+  readonly appearance?: HostAppearance | null
 }
 
 export interface FrameStats {
@@ -276,7 +291,7 @@ export class TuiApp {
    */
   private prompt: {
     dialog: PromptDialog
-    kind: 'workspace' | 'tab' | 'pane' | 'new-tab' | 'commit'
+    kind: 'workspace' | 'tab' | 'pane' | 'new-tab' | 'new-workspace' | 'commit'
     /** The subject: an id, the seeded tab number, or the repository for a commit. */
     id: string
   } | null = null
@@ -394,8 +409,76 @@ export class TuiApp {
     this.back = new ScreenBuffer(this.cols, this.rows)
     this.config = options.config ?? DEFAULT_CONFIG
     this.keymap = buildKeymap(this.config)
-    this.palette = paletteOf(this.config)
-    this.sidebarMode = this.config.ui.sidebar ? 'full' : 'hidden'
+    this.palette = paletteOf(this.config, options.appearance ?? null)
+    setStatusIndicatorStyle(this.config.ui.statusIndicators)
+    this.sidebarMode = this.initialSidebarMode(this.config)
+    if (options.config !== undefined) {
+      // A config handed in (by `main.ts`, or a test) is the launch config: launch-only
+      // keys have been read, and the tab bar's live segments start now.
+      this.configApplied = true
+      this.configureTabBarRight()
+    }
+  }
+
+  /**
+   * The sidebar a session starts with: none when `ui.sidebar` is off, herdr's collapsed
+   * presentation when `ui.sidebar_start_collapsed` asks (read once, at launch), else full.
+   */
+  private initialSidebarMode(config: Config): 'full' | 'rail' | 'hidden' {
+    if (!config.ui.sidebar) return 'hidden'
+    if (config.ui.sidebarStartCollapsed) return config.ui.sidebarCollapsedMode === 'hidden' ? 'hidden' : 'rail'
+    return 'full'
+  }
+
+  /** Where herdr's `toggle_sidebar` collapses to: the rail (`compact`) or nothing. */
+  private collapsedSidebarMode(): 'rail' | 'hidden' {
+    return this.config.ui.sidebarCollapsedMode === 'hidden' ? 'hidden' : 'rail'
+  }
+
+  /** Whether `applyConfig` has run once: launch-only keys apply on the first pass only. */
+  private configApplied = false
+
+  /** `ui.tab_bar_right`'s live segments, rebuilt when the config changes. */
+  private tabBarRight: TabBarRight | null = null
+  /** A title `client.window_title.set` put up; it holds until cleared. */
+  private apiWindowTitle: string | null = null
+  /** The last OSC 2 written, so an unchanged title is not resent every frame. */
+  private lastWindowTitle: string | null = null
+  /** `ui.window_title`, parsed; null until first needed after a config change. */
+  private windowTitleTemplate: ReturnType<typeof parseWindowTitle> | null = null
+
+  private configureTabBarRight(): void {
+    this.tabBarRight?.dispose()
+    this.tabBarRight = null
+    const { tabBarRight, tabBarRightSeparator } = this.config.ui
+    if (tabBarRight.length === 0) return
+    this.tabBarRight = new TabBarRight(tabBarRight, tabBarRightSeparator, () => this.invalidate())
+  }
+
+  /**
+   * herdr's `ui.window_title`: render the template from the focused workspace, tab and
+   * pane, and send it when it changed. An API title wins until cleared; an empty or
+   * invalid template leaves the terminal's title alone.
+   */
+  private updateWindowTitle(): void {
+    if (this.apiWindowTitle !== null) return
+    if (this.windowTitleTemplate === null) this.windowTitleTemplate = parseWindowTitle(this.config.ui.windowTitle)
+    const parts = this.windowTitleTemplate
+    if (parts === null || typeof parts === 'string') return
+    const workspace = activeWorkspace(this.state)
+    // Nothing to name before the first state arrives.
+    if (workspace === null) return
+    const tab = activeTab(this.state)
+    const pane = this.state.focusedPaneId === null ? null : paneById(this.state, this.state.focusedPaneId)
+    const title = renderWindowTitle(parts, {
+      workspace: workspace === null ? '' : workspaceTitle(workspace),
+      tab: tab === null ? '' : tabTitle(tab),
+      pane: pane?.label ?? '',
+      terminalTitle: pane?.title ?? ''
+    })
+    if (title === null || title === this.lastWindowTitle) return
+    this.lastWindowTitle = title
+    this.options.write(windowTitleSequence(title))
   }
 
   static async start(options: AppOptions): Promise<TuiApp> {
@@ -445,8 +528,17 @@ export class TuiApp {
       if (config.sidebar.followPane) void this.followBrowserPane()
     }
     this.keymap = buildKeymap(config)
-    this.palette = paletteOf(config)
-    this.sidebarMode = config.ui.sidebar ? 'full' : 'hidden'
+    this.palette = paletteOf(config, this.options.appearance ?? null)
+    setStatusIndicatorStyle(config.ui.statusIndicators)
+    // `sidebar_start_collapsed` is read at launch only, as herdr's ("takes effect on the
+    // next launch"); a reload keeps the sidebar's current collapse.
+    this.sidebarMode = !this.configApplied
+      ? this.initialSidebarMode(config)
+      : !config.ui.sidebar ? 'hidden' : this.sidebarMode === 'hidden' ? 'full' : this.sidebarMode
+    this.configApplied = true
+    this.windowTitleTemplate = null
+    this.configureTabBarRight()
+    this.updateWindowTitle()
     // The dock takes the new `[sidebar]` block **without being rebuilt**, which is what
     // criterion 7 asks for: `C-b R` changes the icon theme, the layout and the footer
     // while the panel stays open on the row the cursor was on.
@@ -490,8 +582,9 @@ export class TuiApp {
 
   private adoptState(state: SessionStateSnapshot): void {
     const previous = this.state
-    this.ringForAgentChanges(previous, state)
     this.state = state
+    this.ringForAgentChanges(previous, state)
+    this.updateWindowTitle()
     void this.refreshRepoSummaries()
     for (const [id, panels] of this.panePanels) {
       if (!state.panes.some((pane) => pane.paneId === id)) {
@@ -679,8 +772,25 @@ export class TuiApp {
   }
 
   /** Whether panes are drawn inside a box at all. `off` gives the columns back. */
-  private paneBorders(): boolean {
-    return this.config.ui.paneBorders !== 'off'
+  /**
+   * Whether panes are framed this frame.
+   *
+   * Two keys meet here: our `ui.pane-borders` picks the glyphs and can turn frames
+   * off, and herdr's `ui.pane_borders` says when: `auto` frames panes only when the tab
+   * shows more than one, `always` also frames a lone pane (herdr: only with
+   * `pane_outer_borders` on, since every edge of a lone pane is an outer edge), `off`
+   * never frames.
+   */
+  private paneBorders(visibleCount = this.visiblePanes().length): boolean {
+    if (this.config.ui.paneBorders === 'off') return false
+    switch (this.config.ui.paneBordersMode) {
+      case 'off':
+        return false
+      case 'always':
+        return visibleCount > 1 || this.config.ui.paneOuterBorders
+      case 'auto':
+        return visibleCount > 1
+    }
   }
 
   /**
@@ -717,7 +827,12 @@ export class TuiApp {
     // `SidebarPanels.preferredWidth`.
     const wanted =
       this.panels === null ? Math.min(configured, Math.floor(this.cols / 3)) : this.panels.preferredWidth(this.cols, configured)
-    const width = Math.max(MIN_SIDEBAR_WIDTH, wanted)
+    // herdr's `ui.sidebar_min_width` / `sidebar_max_width` bound the workspace strip; a
+    // min above the max is ignored, as herdr keeps the previous bounds. The dock's own
+    // views (explorer, search, changes) keep the width they ask for.
+    const { sidebarMinWidth: low, sidebarMaxWidth: high } = this.config.ui
+    const bounded = this.panels === null && low <= high ? Math.min(high, Math.max(low, wanted)) : wanted
+    const width = Math.max(MIN_SIDEBAR_WIDTH, bounded)
     // Capped at a third of the screen on both sides, so docking right can no more
     // collapse the panes than docking left can. At 80 columns that is 26 for the dock
     // and 54 for everything else, which is criterion 9's case.
@@ -736,7 +851,18 @@ export class TuiApp {
   }
 
   private tabBarRows(): number {
-    return this.config.ui.tabBar ? TAB_BAR_ROWS : 0
+    if (!this.config.ui.tabBar) return 0
+    // herdr's `ui.hide_tab_bar_when_single_tab`.
+    if (this.config.ui.hideTabBarWhenSingleTab) {
+      const workspace = activeWorkspace(this.state)
+      if (workspace !== null && tabsOf(this.state, workspace.workspaceId).length <= 1) return 0
+    }
+    return TAB_BAR_ROWS
+  }
+
+  /** herdr's `ui.tab_bar_position`: the tab row above the panes, or below them. */
+  private tabBarAtBottom(): boolean {
+    return this.config.ui.tabBarPosition === 'bottom'
   }
 
   private tabBarArea(): Rect | null {
@@ -744,20 +870,21 @@ export class TuiApp {
     const sidebar = this.sidebarArea()
     const x = this.contentLeft()
     const width = sidebar === null ? this.cols : this.cols - sidebar.width
-    return { x, y: 0, width: Math.max(0, width), height: TAB_BAR_ROWS }
+    const y = this.tabBarAtBottom() ? Math.max(0, this.rows - this.statusRows() - TAB_BAR_ROWS) : 0
+    return { x, y, width: Math.max(0, width), height: TAB_BAR_ROWS }
   }
 
   /** Where panes go: the screen minus sidebar, tab bar and status bar. */
   private contentArea(): Rect {
     const sidebar = this.sidebarArea()
     const x = this.contentLeft()
-    const y = this.tabBarRows()
+    const y = this.tabBarAtBottom() ? 0 : this.tabBarRows()
     const width = sidebar === null ? this.cols : this.cols - sidebar.width
     return {
       x,
       y,
       width: Math.max(1, width),
-      height: Math.max(1, this.rows - y - this.statusRows())
+      height: Math.max(1, this.rows - this.tabBarRows() - this.statusRows())
     }
   }
 
@@ -802,17 +929,26 @@ export class TuiApp {
         // herdr's `notification.show` toast. There is no toast surface yet (phase 17),
         // so it takes the status line, where a pane action's message already goes.
         this.setStatus(event.body === null ? event.title : `${event.title}: ${event.body}`)
-        if (event.sound !== 'none') {
+        if (event.sound !== 'none' && this.config.sound.enabled) {
           const kind: SoundKind = event.sound === 'request' ? 'blocked' : 'done'
-          const custom = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
-          if (!playSound(kind, custom)) this.options.write('\u0007')
+          const own = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
+          if (!playSound(kind, own.length > 0 ? own : this.config.sound.path)) this.options.write('\u0007')
         }
         this.requestRender()
         return
       }
       case 'client.window_title':
-        // OSC 2 to the outer terminal; an empty title hands it back to the terminal.
-        this.options.write(`\u001b]2;${event.title ?? ''}\u0007`)
+        // An explicit title holds until cleared; clearing restores `ui.window_title`.
+        this.apiWindowTitle = event.title
+        if (event.title !== null) {
+          this.lastWindowTitle = event.title
+          this.options.write(windowTitleSequence(event.title))
+        } else {
+          this.lastWindowTitle = null
+          this.updateWindowTitle()
+          // An empty template leaves the terminal's own title, as herdr does.
+          if (this.lastWindowTitle === null) this.options.write('\u001b]2;\u0007')
+        }
         return
       case 'daemon.shutdown':
         this.options.onExit?.('daemon shut down')
@@ -887,8 +1023,11 @@ export class TuiApp {
           this.handlePaste(event.data)
           break
         case 'focus':
-          // Nothing uses outer focus yet. It is decoded rather than forwarded because a
-          // pane that never asked for mode 1004 must not receive focus reports.
+          // Decoded rather than forwarded: a pane that never asked for mode 1004 must
+          // not receive focus reports. It tells notifications whether the user is
+          // looking, and herdr's `ui.redraw_on_focus_gained` repaints on the way back.
+          this.outerFocused = event.focused
+          if (event.focused && this.config.ui.redrawOnFocusGained) this.invalidate()
           break
         case 'unknown':
           // A sequence this build does not model still reaches the pane verbatim, which
@@ -1370,6 +1509,11 @@ export class TuiApp {
   private openNewTabPrompt(): void {
     const workspace = activeWorkspace(this.state)
     if (workspace === null) return
+    // herdr's `ui.prompt_new_tab_name`: off creates the tab straight away.
+    if (!this.config.ui.promptNewTabName) {
+      void this.call('tab.create', { focus: true })
+      return
+    }
     const highest = tabsOf(this.state, workspace.workspaceId).reduce(
       (best, tab) => Math.max(best, tab.number),
       0
@@ -1377,6 +1521,36 @@ export class TuiApp {
     const next = `${highest + 1}`
     this.prompt = { dialog: new PromptDialog('new tab', next), kind: 'new-tab', id: next }
     this.requestRender()
+  }
+
+  /** herdr's `ui.prompt_new_workspace_name`: ask for the name first, or create directly. */
+  private async createWorkspaceInteractive(): Promise<void> {
+    if (!this.config.ui.promptNewWorkspaceName) {
+      await this.call('workspace.create', { focus: true })
+      return
+    }
+    this.prompt = { dialog: new PromptDialog('new workspace', ''), kind: 'new-workspace', id: '' }
+    this.requestRender()
+  }
+
+  /**
+   * Close a workspace, asking first unless herdr's `ui.confirm_close` is off.
+   */
+  private closeWorkspaceInteractive(workspaceId: string): void {
+    const target = workspaceById(this.state, workspaceId)
+    const close = async (): Promise<void> => {
+      await this.call('workspace.close', { workspaceId })
+    }
+    if (!this.config.ui.confirmClose) {
+      void close()
+      return
+    }
+    const count = this.paneCountOf(workspaceId)
+    this.askConfirm(
+      'Close workspace?',
+      `${target === null ? 'workspace' : workspaceTitle(target)} — ${count} pane${count === 1 ? '' : 's'}`,
+      close
+    )
   }
 
   /**
@@ -1448,6 +1622,10 @@ export class TuiApp {
       // number — which is exactly what the field was showing as a placeholder.
       const label = outcome.value === prompt.id ? '' : outcome.value
       await this.call('tab.create', { focus: true, ...(label === '' ? {} : { label }) })
+      return
+    }
+    if (prompt.kind === 'new-workspace') {
+      await this.call('workspace.create', { focus: true, ...(outcome.value.trim() === '' ? {} : { label: outcome.value }) })
       return
     }
     // An empty name *clears* it rather than setting an empty one, which is how the
@@ -1745,35 +1923,121 @@ export class TuiApp {
    */
   private ringForAgentChanges(previous: SessionStateSnapshot, next: SessionStateSnapshot): void {
     const { agentDone, agentBlocked } = this.config.sound
-    if (!agentDone && !agentBlocked) return
-    const before = new Map(previous.panes.map((pane) => [pane.paneId, pane.agentStatus ?? null]))
+    const before = new Map(previous.panes.map((pane) => [pane.paneId, pane]))
+    const activeTabId = activeTab(next)?.tabId ?? null
 
     let kind: SoundKind | null = null
+    let soundPane: PaneRecord | null = null
     for (const pane of next.panes) {
       const now = pane.agentStatus ?? null
       if (now === null) continue
-      const was = before.get(pane.paneId)
+      const was = before.get(pane.paneId)?.agentStatus ?? undefined
       // A pane the previous snapshot did not have is not a transition: attaching to a
       // session full of blocked agents should not play a fanfare.
       if (was === undefined || was === now) continue
-      const blocked = now === 'blocked' && agentBlocked
-      const done = (now === 'idle' || now === 'done') && agentDone
       // Only from `working`: idle -> done is the agent exiting, which the user did.
       const fromWork = was === 'working' || (now === 'blocked' && was !== 'blocked')
       if (!fromWork) continue
-      if (blocked) {
+      const event: 'blocked' | 'done' | null = now === 'blocked' ? 'blocked' : now === 'idle' || now === 'done' ? 'done' : null
+      if (event === null) continue
+      // herdr's `active_tab_suppresses_notifications`: the user is looking at the pane.
+      // Ours needs a focus report to say so; an unknown focus does not suppress.
+      const tabId = tabContaining(next, pane.paneId)?.tabId ?? null
+      const suppressed = tabId === activeTabId && this.outerFocused === true
+      this.notifyAgent(pane, event, tabId !== activeTabId, suppressed)
+      // herdr: a finished turn in a tab you are watching plays nothing; a request does.
+      if (event === 'done' && suppressed) continue
+      if (!this.soundAllows(pane.agent ?? null)) continue
+      if (event === 'blocked' && agentBlocked) {
         kind = 'blocked'
+        soundPane = pane
         break
       }
-      if (done) kind = 'done'
+      if (event === 'done' && agentDone && kind === null) {
+        kind = 'done'
+        soundPane = pane
+      }
     }
-    if (kind === null) return
+    if (kind === null || soundPane === null) return
 
-    const custom = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
+    // herdr's `path_for`: the per-kind file, else `ui.sound.path`, else the bundled one.
+    const own = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
+    const custom = own.length > 0 ? own : this.config.sound.path
     // The bell is the fallback, not the mechanism: a machine with no audio player at
     // all still gets whatever its terminal does with `\x07`.
     if (!playSound(kind, custom)) this.options.write('\u0007')
   }
+
+  /** herdr's `SoundConfig::allows`: `ui.sound.enabled`, then the agent's own setting. */
+  private soundAllows(agent: string | null): boolean {
+    const sound = this.config.sound
+    if (!sound.enabled) return false
+    if (agent === null) return true
+    const key = SOUND_AGENT_ALIASES[agent] ?? agent.replace(/-/gu, '_')
+    return sound.agents[key] !== 'off'
+  }
+
+  /**
+   * herdr's agent notification, delivered as `ui.toast.delivery` says after
+   * `ui.toast.delay_seconds`: `herdr` shows it in-app when the pane is in another tab
+   * (on the status line until phase 17 brings a toast surface), `terminal` and `system`
+   * send it out when the user is not already looking at the pane.
+   */
+  private notifyAgent(pane: PaneRecord, event: 'blocked' | 'done', background: boolean, suppressed: boolean): void {
+    const delivery = this.config.toast.delivery
+    if (delivery === 'off') return
+    if (delivery === 'herdr' ? !background : suppressed) return
+    const agent = pane.agent ?? null
+    if (agent === null) return
+    const expected = pane.agentStatus
+    const send = (): void => {
+      this.pendingNotifications.delete(pane.paneId)
+      if (this.closed) return
+      // herdr re-checks at delivery: a state that moved on in the delay is not news.
+      const current = this.state.panes.find((candidate) => candidate.paneId === pane.paneId)
+      if (current === undefined || current.agentStatus !== expected || (current.agent ?? null) !== agent) return
+      const title = `${agent} ${event === 'blocked' ? 'needs attention' : 'finished'}`
+      const context = this.notificationContext(current)
+      if (delivery === 'herdr') {
+        this.setStatus(`${title}: ${context}`)
+        this.requestRender()
+      } else if (delivery === 'terminal') {
+        const sequence = terminalNotificationSequence(process.env, title, context)
+        if (sequence !== null) this.options.write(sequence)
+      } else {
+        showSystemNotification(title, context)
+      }
+    }
+    const existing = this.pendingNotifications.get(pane.paneId)
+    if (existing !== undefined) clearTimeout(existing)
+    const delay = this.config.toast.delaySeconds
+    if (delay === 0) {
+      send()
+      return
+    }
+    const timer = setTimeout(send, delay * 1000)
+    timer.unref()
+    this.pendingNotifications.set(pane.paneId, timer)
+  }
+
+  /** herdr's `notification_context`: `workspace · n`, plus the tab when there are several. */
+  private notificationContext(pane: PaneRecord): string {
+    const owner = tabContaining(this.state, pane.paneId)
+    const workspace = owner === null ? null : workspaceById(this.state, owner.workspaceId)
+    if (owner === null || workspace === null) return ''
+    let context = `${workspaceTitle(workspace)} · ${workspace.number}`
+    const tabs = tabsOf(this.state, workspace.workspaceId)
+    if (tabs.length > 1) {
+      const tab = tabs.find((candidate) => candidate.tabId === owner.tabId)
+      if (tab !== undefined) context += ` · ${tabTitle(tab)}`
+    }
+    return context
+  }
+
+  /** Agent notifications waiting out `ui.toast.delay_seconds`, by pane. */
+  private readonly pendingNotifications = new Map<string, NodeJS.Timeout>()
+  /** The outer terminal's focus from mode 1004 reports; null until the first one. */
+  private outerFocused: boolean | null = null
 
 
   // -------------------------------------------------------------------------
@@ -3029,14 +3293,7 @@ export class TuiApp {
               this.openRename('workspace', workspace.workspaceId, workspaceTitle(workspace))
               return
             }
-            const count = this.paneCountOf(workspace.workspaceId)
-            this.askConfirm(
-              'Close workspace?',
-              `${workspaceTitle(workspace)} — ${count} pane${count === 1 ? '' : 's'}`,
-              async () => {
-                await this.call('workspace.close', { workspaceId: workspace.workspaceId })
-              }
-            )
+            this.closeWorkspaceInteractive(workspace.workspaceId)
           }
         }
         this.requestRender()
@@ -3052,15 +3309,7 @@ export class TuiApp {
         (entry) => mouse.row === entry.y && mouse.column >= entry.x && mouse.column < entry.end
       )
       if (close !== undefined) {
-        const target = workspaceById(this.state, close.workspaceId)
-        const count = this.paneCountOf(close.workspaceId)
-        this.askConfirm(
-          'Close workspace?',
-          `${target === null ? 'workspace' : workspaceTitle(target)} — ${count} pane${count === 1 ? '' : 's'}`,
-          async () => {
-            await this.call('workspace.close', { workspaceId: close.workspaceId })
-          }
-        )
+        this.closeWorkspaceInteractive(close.workspaceId)
         return true
       }
       // Before the agent row itself, for the same reason the `x` is checked before the
@@ -3123,11 +3372,11 @@ export class TuiApp {
         if (mouse.column >= actions.menuStart) this.openAppMenu(mouse.column, mouse.row)
         else if (hit(files)) await this.togglePanel('explorer')
         else if (hit(changes)) await this.openDiff()
-        else await this.call('workspace.create', { focus: true })
+        else await this.createWorkspaceInteractive()
         return true
       }
       if (mouse.row === this.hits.newWorkspaceRow) {
-        await this.call('workspace.create', { focus: true })
+        await this.createWorkspaceInteractive()
         return true
       }
       const workspaceId = this.hits.workspaceRows.get(mouse.row)
@@ -3149,7 +3398,8 @@ export class TuiApp {
   private scrollPane(paneId: string, kind: 'scrollup' | 'scrolldown'): void {
     const record = paneById(this.state, paneId)
     if (!record) return
-    const step = this.config.general.scrollStep > 0 ? this.config.general.scrollStep : 3
+    // herdr's `ui.mouse_scroll_lines`; our older `general.scroll-step`, when set, wins.
+    const step = this.config.general.scrollStep > 0 ? this.config.general.scrollStep : this.config.ui.mouseScrollLines
     const offset = kind === 'scrollup' ? record.scrollOffset + step : Math.max(0, record.scrollOffset - step)
     void this.call('pane.scroll', { paneId, offsetFromBottom: offset })
   }
@@ -3275,7 +3525,8 @@ export class TuiApp {
         return
       }
       case 'tab.create':
-        await this.call('tab.create', {})
+        // herdr's `ui.prompt_new_tab_name` (on by default) asks for the name first.
+        this.openNewTabPrompt()
         return
       case 'tab.close':
         if (tab) await this.call('tab.close', { tabId: tab.tabId })
@@ -3292,7 +3543,7 @@ export class TuiApp {
         return
       }
       case 'workspace.create':
-        await this.call('workspace.create', { focus: true })
+        await this.createWorkspaceInteractive()
         return
       case 'client.settings': {
         const dialog = new SettingsDialog(this.config.themeName, this.keyReference())
@@ -3361,14 +3612,7 @@ export class TuiApp {
       }
       case 'workspace.close': {
         if (workspace === null) return
-        const count = this.paneCountOf(workspace.workspaceId)
-        this.askConfirm(
-          'Close workspace?',
-          `${workspaceTitle(workspace)} — ${count} pane${count === 1 ? '' : 's'}`,
-          async () => {
-            await this.call('workspace.close', { workspaceId: workspace.workspaceId })
-          }
-        )
+        this.closeWorkspaceInteractive(workspace.workspaceId)
         return
       }
       case 'workspace.next':
@@ -3447,6 +3691,11 @@ export class TuiApp {
         this.sidebarMode = this.sidebarMode === 'hidden' ? 'full' : 'hidden'
         this.invalidate()
         return
+      case 'client.collapse-sidebar':
+        // herdr's `toggle_sidebar`: collapse to `ui.sidebar_collapsed_mode`, or expand.
+        this.sidebarMode = this.sidebarMode === 'full' ? this.collapsedSidebarMode() : 'full'
+        this.invalidate()
+        return
       case 'client.send-prefix':
         // Handled where the prefix is consumed; reaching here means it was bound
         // directly, which would send the prefix to a pane that never saw one.
@@ -3522,11 +3771,13 @@ export class TuiApp {
       let cursor: { x: number; y: number; visible: boolean } | null = null
 
       const zoomed = activeTab(this.state)?.zoomed ?? false
+      const framed = this.paneBorders(visible.length)
+      this.revealing = false
       for (const entry of visible) {
         const view = this.views.get(entry.paneId)
         const record = paneById(this.state, entry.paneId)
         if (!view || !record) continue
-        const inner = this.paneBorders()
+        const inner = framed
           ? renderBlock(this.back, entry.rect, {
               borders: BORDER_ALL,
               // Focus is signalled by color alone, not by a different glyph set: a
@@ -3534,7 +3785,7 @@ export class TuiApp {
               // box-drawing characters would repaint every border cell on every move.
               chars: this.borderChars(),
               borderStyle: entry.focused ? this.palette.focusBorder : this.palette.idleBorder,
-              title: paneTitle(record),
+              title: this.borderTitle(record),
               titleStyle: this.palette.paneTitle,
               // The agent badge goes on the right of the border, where ZOOM goes —
               // and ZOOM wins when both apply, because a zoomed pane is a layout
@@ -3542,7 +3793,7 @@ export class TuiApp {
               ...this.paneRightTitle(record, zoomed && entry.focused)
             })
           : entry.rect
-        if (this.paneBorders()) {
+        if (framed) {
           renderPaneButtons(
             this.back,
             entry.rect,
@@ -3557,7 +3808,13 @@ export class TuiApp {
         if (inner.width <= 0 || inner.height <= 0) continue
         if (view.snapshot) {
           blitSnapshot(this.back, inner, view.snapshot)
-          if (entry.focused) cursor = snapshotCursor(inner, view.snapshot)
+          if (entry.focused) {
+            cursor = snapshotCursor(inner, view.snapshot)
+            // herdr's `experimental.reveal_hidden_cursor_for_cjk_ime`: keep the native
+            // cursor at the anchor of an agent that hid it, so an IME candidate window
+            // follows the text; the top-left when the pane reports none.
+            if (this.revealsCursorFor(record)) cursor = cursor === null ? { x: inner.x, y: inner.y, visible: true } : { ...cursor, visible: true }
+          }
         } else {
           renderParagraph(this.back, inner, [{ spans: [span('…', DEFAULT_STYLE)] }])
         }
@@ -3583,7 +3840,8 @@ export class TuiApp {
             hoverRow: this.sidebarHoverRow(),
             hoverEnabled: this.config.general.mouseHover,
             dockRight: this.dockRight(),
-            summaries: this.repoSummaries
+            summaries: this.repoSummaries,
+            agentSort: this.config.ui.agentPanelSort
           })
         }
       }
@@ -3599,7 +3857,13 @@ export class TuiApp {
         )
       }
       const tabBar = this.tabBarArea()
-      if (tabBar !== null) renderTabBar(this.back, tabBar, this.state, this.palette, this.hits)
+      if (tabBar !== null) {
+        const right = this.tabBarRight
+        renderTabBar(this.back, tabBar, this.state, this.palette, this.hits, right === null ? undefined : {
+          segments: right.segments(zoomed),
+          separator: right.separatorText()
+        })
+      }
       // The Changes overlay draws over the panes and the dock, and under every dialog:
       // a confirm or a prompt raised from it has to be readable on top of it.
       if (this.diff !== null) {
@@ -3672,7 +3936,15 @@ export class TuiApp {
       }
 
       const spans: DiffSpan[] = this.forceRepaint ? fullSpans(this.back) : diffBuffers(this.front, this.back)
-      const placed = cursor ?? { x: 0, y: Math.max(0, this.rows - 1), visible: false }
+      let placed = cursor ?? { x: 0, y: Math.max(0, this.rows - 1), visible: false }
+      // herdr's `ui.host_cursor`: `drawn` paints the cursor into its cell and keeps the
+      // terminal's own hidden; `auto` does that only under WSL, where the native one lags.
+      if (placed.visible && this.drawsCursor()) {
+        const cell = this.back.get(placed.x, placed.y)
+        cell.attrs ^= ATTR_INVERSE
+        this.back.set(placed.x, placed.y, cell)
+        placed = { ...placed, visible: false }
+      }
       const cursorKey = `${placed.x},${placed.y},${placed.visible ? 1 : 0}`
 
       // Nothing changed and the cursor has not moved: write nothing at all. Without
@@ -3683,6 +3955,13 @@ export class TuiApp {
           ...(this.options.synchronizedOutput === true ? { synchronizedOutput: true } : {}),
           cursor: placed
         })
+        // The IME anchor's shape (DECSCUSR), sent when the reveal starts; the default
+        // shape comes back when it stops.
+        const shape = this.revealing ? CURSOR_SHAPES[this.config.experimental.cjkImeCursorShape] : 0
+        if (shape !== this.lastCursorShape) {
+          payload += `\u001b[${shape} q`
+          this.lastCursorShape = shape
+        }
         this.options.write(payload)
       }
       this.lastCursor = cursorKey
@@ -3718,6 +3997,40 @@ export class TuiApp {
    * user who cannot see why needs the word more than they need the agent's state,
    * which the sidebar is showing them anyway.
    */
+  private borderTitle(record: PaneRecord): string {
+    // herdr's `ui.show_agent_labels_on_pane_borders`: an unnamed pane running an agent
+    // is titled by the agent rather than by its program's own title.
+    if (this.config.ui.showAgentLabelsOnPaneBorders && (record.label ?? '') === '' && (record.agent ?? null) !== null) {
+      return record.agent as string
+    }
+    return paneTitle(record)
+  }
+
+  /** Whether the focused pane's hidden cursor is revealed for an IME this frame. */
+  private revealing = false
+  private lastCursorShape = 0
+
+  private revealsCursorFor(record: PaneRecord): boolean {
+    this.revealing = false
+    const experimental = this.config.experimental
+    if (!experimental.revealHiddenCursorForCjkIme) return false
+    const list = experimental.cjkImeAgents.map((name) => name.toLowerCase()).filter((name) => (CJK_IME_AGENT_NAMES as readonly string[]).includes(name))
+    if (experimental.cjkImeAgents.length > 0) {
+      // A list with no valid names applies to nothing, as herdr's.
+      const agent = (record.agent ?? '').toLowerCase()
+      if (list.length === 0 || !list.includes(agent)) return false
+    }
+    this.revealing = true
+    return true
+  }
+
+  private drawsCursor(): boolean {
+    const mode = this.config.ui.hostCursor
+    if (mode === 'drawn') return true
+    if (mode === 'native') return false
+    return process.platform === 'linux' && (process.env['WSL_DISTRO_NAME'] !== undefined || process.env['WSL_INTEROP'] !== undefined)
+  }
+
   private paneRightTitle(
     record: PaneRecord,
     zoomed: boolean
@@ -3774,12 +4087,13 @@ export class TuiApp {
    */
   private async syncVisiblePanes(visible: readonly VisiblePane[]): Promise<number> {
     const work: Array<Promise<void>> = []
+    const framed = this.paneBorders(visible.length)
     for (const entry of visible) {
       const view = this.views.get(entry.paneId)
       if (!view || view.sessionId === null) continue
       const record = paneById(this.state, entry.paneId)
       if (record?.exited === true) continue
-      const inner = this.paneBorders() ? innerOf(entry.rect) : entry.rect
+      const inner = framed ? innerOf(entry.rect) : entry.rect
       const cols = Math.max(1, inner.width)
       const rows = Math.max(1, inner.height)
       if (cols !== view.cols || rows !== view.rows) {
@@ -3825,6 +4139,10 @@ export class TuiApp {
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
+    for (const timer of this.pendingNotifications.values()) clearTimeout(timer)
+    this.pendingNotifications.clear()
+    this.tabBarRight?.dispose()
+    this.tabBarRight = null
     for (const panels of this.panePanels.values()) panels.browser.dispose()
     this.panePanels.clear()
     if (this.renderScheduled) clearTimeout(this.renderScheduled)
@@ -3879,4 +4197,21 @@ function describeKey(key: Key): string {
   if (key.name === 'char' && key.char !== undefined) return key.char
   if (key.name === 'f') return `F${key.fn ?? 0}`
   return key.name
+}
+
+/** The tab whose layout holds a pane, or null. */
+function tabContaining(state: SessionStateSnapshot, paneId: string): TabRecord | null {
+  const holds = (node: TabRecord['layout']): boolean =>
+    node.type === 'pane' ? node.paneId === paneId : holds(node.first) || holds(node.second)
+  return state.tabs.find((tab) => holds(tab.layout)) ?? null
+}
+
+/** DECSCUSR codes for `experimental.cjk_ime_cursor_shape`. */
+const CURSOR_SHAPES: Readonly<Record<Config['experimental']['cjkImeCursorShape'], number>> = {
+  block: 1,
+  steady_block: 2,
+  underline: 3,
+  steady_underline: 4,
+  bar: 5,
+  steady_bar: 6
 }

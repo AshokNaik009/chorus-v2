@@ -11,16 +11,20 @@ remote (phase 6) and the mobile layout.
 
 ## Summary
 
-| Surface | Done | In scope | % | Excluded |
-|---|---|---|---|---|
-| Socket API methods | 100 | 100 | 100% | 2 |
-| Subscription events | 25 | 26 | 96% | 0 |
-| CLI leaf commands | 96 | 96 | 100% | 6 |
-| Config keys | 5 | 205 | 2% | 6 |
-| **All** | **226** | **427** | **53%** | |
+| Surface | Done | In scope | % | Excluded | Parsed only |
+|---|---|---|---|---|---|
+| Socket API methods | 100 | 100 | 100% | 2 | 0 |
+| Subscription events | 25 | 26 | 96% | 0 | 0 |
+| CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
+| Config keys | 100 | 205 | 49% | 6 | 44 |
+| **All** | **321** | **427** | **75%** | | |
 
-Not yet measured here: keybinding entries, agent manifests and integrations, modes and
-overlays. Those land with phases 16–18.
+*Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
+yet (the note says why, or which phase brings it). They are in the denominator and not
+in *Done*.
+
+Not yet measured here: agent manifests and integrations, modes and overlays. Those
+land with phases 17–18. Keybinding entries are the `keys.*` rows below.
 
 ## Socket API methods
 
@@ -275,82 +279,84 @@ Lifecycle events are derived by diffing successive session snapshots
 
 ## Config keys
 
-herdr-ts keys are kebab-case in its own tables; they are compared after `-` → `_`.
+Read from `FIELDS` in `packages/core/src/config.ts`. A key is **done** when it has a
+real effect; **parsed** when it is read and validated only. Our older kebab-case keys
+load as aliases of the herdr key they match (noted on its row).
 
 | Section | Item | Status | Note |
 |---|---|---|---|
-| General | `onboarding` | — |  |
+| General | `onboarding` | parsed | no first-run onboarding flow in herdr-ts |
 | Server | `server.allow_unelevated_clients` | excluded | Windows |
-| Server | `server.headless_cols` | — |  |
-| Server | `server.headless_rows` | — |  |
+| Server | `server.headless_cols` | **done** |  |
+| Server | `server.headless_rows` | **done** |  |
 | Theme | `theme.name` | **done** |  |
-| Theme | `theme.auto_switch` | — |  |
-| Theme | `theme.dark_name` | — |  |
-| Theme | `theme.light_name` | — |  |
-| Theme | `theme.custom.accent` | — |  |
-| Theme | `theme.custom.panel_bg` | — |  |
-| Theme | `theme.custom.sidebar_bg` | — |  |
-| Theme | `theme.custom.active_row_bg` | — |  |
-| Theme | `theme.custom.selection_bg` | — |  |
-| Theme | `theme.custom.surface0` | — |  |
-| Theme | `theme.custom.surface1` | — |  |
-| Theme | `theme.custom.surface_dim` | — |  |
-| Theme | `theme.custom.overlay0` | — |  |
-| Theme | `theme.custom.overlay1` | — |  |
-| Theme | `theme.custom.text` | — |  |
-| Theme | `theme.custom.subtext0` | — |  |
-| Theme | `theme.custom.mauve` | — |  |
-| Theme | `theme.custom.green` | — |  |
-| Theme | `theme.custom.yellow` | — |  |
-| Theme | `theme.custom.red` | — |  |
-| Theme | `theme.custom.blue` | — |  |
-| Theme | `theme.custom.teal` | — |  |
-| Theme | `theme.custom.peach` | — |  |
-| Theme | `theme.custom.light.accent` | — |  |
-| Theme | `theme.custom.light.panel_bg` | — |  |
-| Theme | `theme.custom.light.sidebar_bg` | — |  |
-| Theme | `theme.custom.light.active_row_bg` | — |  |
-| Theme | `theme.custom.light.selection_bg` | — |  |
-| Theme | `theme.custom.light.surface0` | — |  |
-| Theme | `theme.custom.light.surface1` | — |  |
-| Theme | `theme.custom.light.surface_dim` | — |  |
-| Theme | `theme.custom.light.overlay0` | — |  |
-| Theme | `theme.custom.light.overlay1` | — |  |
-| Theme | `theme.custom.light.text` | — |  |
-| Theme | `theme.custom.light.subtext0` | — |  |
-| Theme | `theme.custom.light.mauve` | — |  |
-| Theme | `theme.custom.light.green` | — |  |
-| Theme | `theme.custom.light.yellow` | — |  |
-| Theme | `theme.custom.light.red` | — |  |
-| Theme | `theme.custom.light.blue` | — |  |
-| Theme | `theme.custom.light.teal` | — |  |
-| Theme | `theme.custom.light.peach` | — |  |
-| Theme | `theme.custom.dark.accent` | — |  |
-| Theme | `theme.custom.dark.panel_bg` | — |  |
-| Theme | `theme.custom.dark.sidebar_bg` | — |  |
-| Theme | `theme.custom.dark.active_row_bg` | — |  |
-| Theme | `theme.custom.dark.selection_bg` | — |  |
-| Theme | `theme.custom.dark.surface0` | — |  |
-| Theme | `theme.custom.dark.surface1` | — |  |
-| Theme | `theme.custom.dark.surface_dim` | — |  |
-| Theme | `theme.custom.dark.overlay0` | — |  |
-| Theme | `theme.custom.dark.overlay1` | — |  |
-| Theme | `theme.custom.dark.text` | — |  |
-| Theme | `theme.custom.dark.subtext0` | — |  |
-| Theme | `theme.custom.dark.mauve` | — |  |
-| Theme | `theme.custom.dark.green` | — |  |
-| Theme | `theme.custom.dark.yellow` | — |  |
-| Theme | `theme.custom.dark.red` | — |  |
-| Theme | `theme.custom.dark.blue` | — |  |
-| Theme | `theme.custom.dark.teal` | — |  |
-| Theme | `theme.custom.dark.peach` | — |  |
-| Terminal | `terminal.default_shell` | — |  |
-| Terminal | `terminal.shell_mode` | — |  |
-| Terminal | `terminal.new_cwd` | — |  |
+| Theme | `theme.auto_switch` | **done** |  |
+| Theme | `theme.dark_name` | **done** |  |
+| Theme | `theme.light_name` | **done** |  |
+| Theme | `theme.custom.accent` | **done** |  |
+| Theme | `theme.custom.panel_bg` | **done** |  |
+| Theme | `theme.custom.sidebar_bg` | **done** |  |
+| Theme | `theme.custom.active_row_bg` | **done** |  |
+| Theme | `theme.custom.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.surface0` | **done** |  |
+| Theme | `theme.custom.surface1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.surface_dim` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.overlay0` | **done** |  |
+| Theme | `theme.custom.overlay1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.text` | **done** |  |
+| Theme | `theme.custom.subtext0` | **done** |  |
+| Theme | `theme.custom.mauve` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.green` | **done** |  |
+| Theme | `theme.custom.yellow` | **done** |  |
+| Theme | `theme.custom.red` | **done** |  |
+| Theme | `theme.custom.blue` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.teal` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.peach` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.accent` | **done** |  |
+| Theme | `theme.custom.light.panel_bg` | **done** |  |
+| Theme | `theme.custom.light.sidebar_bg` | **done** |  |
+| Theme | `theme.custom.light.active_row_bg` | **done** |  |
+| Theme | `theme.custom.light.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.light.surface0` | **done** |  |
+| Theme | `theme.custom.light.surface1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.surface_dim` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.overlay0` | **done** |  |
+| Theme | `theme.custom.light.overlay1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.text` | **done** |  |
+| Theme | `theme.custom.light.subtext0` | **done** |  |
+| Theme | `theme.custom.light.mauve` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.green` | **done** |  |
+| Theme | `theme.custom.light.yellow` | **done** |  |
+| Theme | `theme.custom.light.red` | **done** |  |
+| Theme | `theme.custom.light.blue` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.teal` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.light.peach` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.accent` | **done** |  |
+| Theme | `theme.custom.dark.panel_bg` | **done** |  |
+| Theme | `theme.custom.dark.sidebar_bg` | **done** |  |
+| Theme | `theme.custom.dark.active_row_bg` | **done** |  |
+| Theme | `theme.custom.dark.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.dark.surface0` | **done** |  |
+| Theme | `theme.custom.dark.surface1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.surface_dim` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.overlay0` | **done** |  |
+| Theme | `theme.custom.dark.overlay1` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.text` | **done** |  |
+| Theme | `theme.custom.dark.subtext0` | **done** |  |
+| Theme | `theme.custom.dark.mauve` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.green` | **done** |  |
+| Theme | `theme.custom.dark.yellow` | **done** |  |
+| Theme | `theme.custom.dark.red` | **done** |  |
+| Theme | `theme.custom.dark.blue` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.teal` | parsed | no herdr-ts surface uses this token |
+| Theme | `theme.custom.dark.peach` | parsed | no herdr-ts surface uses this token |
+| Terminal | `terminal.default_shell` | **done** | alias: `general.shell` |
+| Terminal | `terminal.shell_mode` | **done** |  |
+| Terminal | `terminal.new_cwd` | **done** |  |
 | Terminal | `terminal.kitty_graphics` | excluded | kitty graphics |
 | Updates | `update.channel` | **done** |  |
-| Updates | `update.version_check` | — |  |
-| Updates | `update.manifest_check` | — |  |
+| Updates | `update.version_check` | parsed | phase 21: no background version check |
+| Updates | `update.manifest_check` | parsed | phase 18: no remote agent-manifest feed |
 | Keybindings | `keys.prefix` | **done** |  |
 | Keybindings | `keys.help` | — |  |
 | Keybindings | `keys.settings` | — |  |
@@ -414,87 +420,87 @@ herdr-ts keys are kebab-case in its own tables; they are compared after `-` → 
 | Keybindings | `keys.indexed.tabs` | — |  |
 | Keybindings | `keys.indexed.workspaces` | — |  |
 | Keybindings | `keys.indexed.agents` | — |  |
-| UI and sidebar | `ui.sidebar_width` | **done** |  |
-| UI and sidebar | `ui.sidebar_min_width` | — |  |
-| UI and sidebar | `ui.sidebar_max_width` | — |  |
-| UI and sidebar | `ui.sidebar_start_collapsed` | — |  |
-| UI and sidebar | `ui.sidebar_collapsed_mode` | — |  |
+| UI and sidebar | `ui.sidebar_width` | **done** | alias: `ui.sidebar-width` |
+| UI and sidebar | `ui.sidebar_min_width` | **done** |  |
+| UI and sidebar | `ui.sidebar_max_width` | **done** |  |
+| UI and sidebar | `ui.sidebar_start_collapsed` | **done** |  |
+| UI and sidebar | `ui.sidebar_collapsed_mode` | **done** |  |
 | UI and sidebar | `ui.mobile_width_threshold` | excluded | mobile layout (out of target) |
-| UI and sidebar | `ui.mouse_capture` | — |  |
-| UI and sidebar | `ui.copy_on_select` | — |  |
-| UI and sidebar | `ui.host_cursor` | — |  |
-| UI and sidebar | `ui.right_click_passthrough_modifier` | — |  |
-| UI and sidebar | `ui.redraw_on_focus_gained` | — |  |
-| UI and sidebar | `ui.mouse_scroll_lines` | — |  |
-| UI and sidebar | `ui.confirm_close` | — |  |
-| UI and sidebar | `ui.prompt_new_tab_name` | — |  |
-| UI and sidebar | `ui.prompt_new_workspace_name` | — |  |
+| UI and sidebar | `ui.mouse_capture` | **done** | alias: `general.mouse` |
+| UI and sidebar | `ui.copy_on_select` | parsed | phase 17: no mouse text selection yet |
+| UI and sidebar | `ui.host_cursor` | **done** |  |
+| UI and sidebar | `ui.right_click_passthrough_modifier` | parsed | no pane right-click menu: right-click already reaches pane apps |
+| UI and sidebar | `ui.redraw_on_focus_gained` | **done** |  |
+| UI and sidebar | `ui.mouse_scroll_lines` | **done** |  |
+| UI and sidebar | `ui.confirm_close` | **done** |  |
+| UI and sidebar | `ui.prompt_new_tab_name` | **done** |  |
+| UI and sidebar | `ui.prompt_new_workspace_name` | **done** |  |
 | UI and sidebar | `ui.pane_borders` | **done** |  |
-| UI and sidebar | `ui.pane_outer_borders` | — |  |
-| UI and sidebar | `ui.pane_scrollbars` | — |  |
-| UI and sidebar | `ui.pane_gaps` | — |  |
-| UI and sidebar | `ui.show_agent_labels_on_pane_borders` | — |  |
-| UI and sidebar | `ui.hide_tab_bar_when_single_tab` | — |  |
-| UI and sidebar | `ui.tab_bar_position` | — |  |
-| UI and sidebar | `ui.tab_bar_right` | — |  |
-| UI and sidebar | `ui.tab_bar_right_separator` | — |  |
-| UI and sidebar | `ui.window_title` | — |  |
-| UI and sidebar | `ui.agent_panel_sort` | — |  |
-| UI and sidebar | `ui.status_indicators` | — |  |
-| UI and sidebar | `ui.sidebar.agents.row_gap` | — |  |
-| UI and sidebar | `ui.sidebar.agents.rows` | — |  |
-| UI and sidebar | `ui.sidebar.agents.rows_by_agent` | — |  |
-| UI and sidebar | `ui.sidebar.spaces.row_gap` | — |  |
-| UI and sidebar | `ui.sidebar.spaces.rows` | — |  |
-| UI and sidebar | `ui.accent` | — |  |
-| Notifications | `ui.toast.delivery` | — |  |
-| Notifications | `ui.toast.delay_seconds` | — |  |
-| Notifications | `ui.toast.herdr.position` | — |  |
-| Notifications | `ui.toast.clipboard.enabled` | — |  |
-| Notifications | `ui.toast.clipboard.position` | — |  |
-| Sound | `ui.sound.enabled` | — |  |
-| Sound | `ui.sound.path` | — |  |
-| Sound | `ui.sound.done_path` | — |  |
-| Sound | `ui.sound.request_path` | — |  |
-| Sound | `ui.sound.agents.pi` | — |  |
-| Sound | `ui.sound.agents.claude` | — |  |
-| Sound | `ui.sound.agents.codex` | — |  |
-| Sound | `ui.sound.agents.gemini` | — |  |
-| Sound | `ui.sound.agents.cursor` | — |  |
-| Sound | `ui.sound.agents.devin` | — |  |
-| Sound | `ui.sound.agents.agy` | — |  |
-| Sound | `ui.sound.agents.cline` | — |  |
-| Sound | `ui.sound.agents.open_code` | — |  |
-| Sound | `ui.sound.agents.github_copilot` | — |  |
-| Sound | `ui.sound.agents.kimi` | — |  |
-| Sound | `ui.sound.agents.kiro` | — |  |
-| Sound | `ui.sound.agents.droid` | — |  |
-| Sound | `ui.sound.agents.amp` | — |  |
-| Sound | `ui.sound.agents.grok` | — |  |
-| Sound | `ui.sound.agents.hermes` | — |  |
-| Sound | `ui.sound.agents.kilo` | — |  |
-| Sound | `ui.sound.agents.qodercli` | — |  |
-| Sound | `ui.sound.agents.qwen` | — |  |
-| Sound | `ui.sound.agents.letta` | — |  |
-| Sound | `ui.sound.agents.maki` | — |  |
-| Sound | `ui.sound.agents.muse` | — |  |
-| Session | `session.resume_agents_on_restore` | — |  |
-| Session | `session.startup_per_agent_delay_ms` | — |  |
-| Worktrees | `worktrees.directory` | — |  |
+| UI and sidebar | `ui.pane_outer_borders` | parsed | only gates pane_borders = "always" on a lone pane; herdr-ts panes are separate frames with no shared outer edge |
+| UI and sidebar | `ui.pane_scrollbars` | parsed | phase 17: no pane scrollbars yet |
+| UI and sidebar | `ui.pane_gaps` | parsed | panes are always separate frames in herdr-ts (no shared dividers) |
+| UI and sidebar | `ui.show_agent_labels_on_pane_borders` | **done** |  |
+| UI and sidebar | `ui.hide_tab_bar_when_single_tab` | **done** |  |
+| UI and sidebar | `ui.tab_bar_position` | **done** |  |
+| UI and sidebar | `ui.tab_bar_right` | **done** |  |
+| UI and sidebar | `ui.tab_bar_right_separator` | **done** |  |
+| UI and sidebar | `ui.window_title` | **done** |  |
+| UI and sidebar | `ui.agent_panel_sort` | **done** |  |
+| UI and sidebar | `ui.status_indicators` | **done** |  |
+| UI and sidebar | `ui.sidebar.agents.row_gap` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.sidebar.agents.rows` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.sidebar.agents.rows_by_agent` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.sidebar.spaces.row_gap` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.sidebar.spaces.rows` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.accent` | **done** |  |
+| Notifications | `ui.toast.delivery` | **done** |  |
+| Notifications | `ui.toast.delay_seconds` | **done** |  |
+| Notifications | `ui.toast.herdr.position` | parsed | phase 17: no in-app toast surface yet |
+| Notifications | `ui.toast.clipboard.enabled` | parsed | phase 17: no mouse text selection yet |
+| Notifications | `ui.toast.clipboard.position` | parsed | phase 17: no mouse text selection yet |
+| Sound | `ui.sound.enabled` | **done** |  |
+| Sound | `ui.sound.path` | **done** |  |
+| Sound | `ui.sound.done_path` | **done** | alias: `sound.done-path` |
+| Sound | `ui.sound.request_path` | **done** | alias: `sound.blocked-path` |
+| Sound | `ui.sound.agents.pi` | **done** |  |
+| Sound | `ui.sound.agents.claude` | **done** |  |
+| Sound | `ui.sound.agents.codex` | **done** |  |
+| Sound | `ui.sound.agents.gemini` | **done** |  |
+| Sound | `ui.sound.agents.cursor` | **done** |  |
+| Sound | `ui.sound.agents.devin` | **done** |  |
+| Sound | `ui.sound.agents.agy` | **done** |  |
+| Sound | `ui.sound.agents.cline` | **done** |  |
+| Sound | `ui.sound.agents.open_code` | **done** |  |
+| Sound | `ui.sound.agents.github_copilot` | **done** |  |
+| Sound | `ui.sound.agents.kimi` | **done** |  |
+| Sound | `ui.sound.agents.kiro` | **done** |  |
+| Sound | `ui.sound.agents.droid` | **done** |  |
+| Sound | `ui.sound.agents.amp` | **done** |  |
+| Sound | `ui.sound.agents.grok` | **done** |  |
+| Sound | `ui.sound.agents.hermes` | **done** |  |
+| Sound | `ui.sound.agents.kilo` | **done** |  |
+| Sound | `ui.sound.agents.qodercli` | **done** |  |
+| Sound | `ui.sound.agents.qwen` | **done** |  |
+| Sound | `ui.sound.agents.letta` | **done** |  |
+| Sound | `ui.sound.agents.maki` | **done** |  |
+| Sound | `ui.sound.agents.muse` | **done** |  |
+| Session | `session.resume_agents_on_restore` | parsed | phase 19: agents are not resumed on restore yet |
+| Session | `session.startup_per_agent_delay_ms` | parsed | phase 19: agents are not resumed on restore yet |
+| Worktrees | `worktrees.directory` | **done** |  |
 | Remote | `remote.manage_ssh_config` | excluded | remote (phase 6, out of target) |
-| Advanced | `advanced.scrollback_limit_bytes` | — |  |
-| Experimental | `experimental.allow_nested` | — |  |
+| Advanced | `advanced.scrollback_limit_bytes` | **done** | alias: `advanced.scrollback_lines` |
+| Experimental | `experimental.allow_nested` | **done** |  |
 | Experimental | `experimental.kitty_graphics` | excluded | kitty graphics |
-| Experimental | `experimental.pane_history` | — |  |
-| Experimental | `experimental.reveal_hidden_cursor_for_cjk_ime` | — |  |
-| Experimental | `experimental.cjk_ime_agents` | — |  |
-| Experimental | `experimental.cjk_ime_cursor_shape` | — |  |
-| Experimental | `experimental.switch_ascii_input_source_in_prefix` | — |  |
+| Experimental | `experimental.pane_history` | parsed | phase 19: no session-history.json yet |
+| Experimental | `experimental.reveal_hidden_cursor_for_cjk_ime` | **done** |  |
+| Experimental | `experimental.cjk_ime_agents` | **done** |  |
+| Experimental | `experimental.cjk_ime_cursor_shape` | **done** |  |
+| Experimental | `experimental.switch_ascii_input_source_in_prefix` | parsed | needs the macOS input-source API; not ported |
 
 ## herdr-ts only
 
-Kept, not counted. Config keys with no herdr name become aliases or herdr-ts extensions
-in phase 16.
+Kept, not counted. Config keys here are not in herdr's config reference (two are herdr legacy keys it still reads); aliases of herdr keys are
+noted on the herdr key's row instead.
 
 - Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
-- Config keys: `general.cwd`, `general.mouse`, `general.mouse_hover`, `general.scroll_step`, `general.scrollback`, `general.shell`, `keys.bindings`, `keys.direct_bindings`, `sidebar.ai_commit`, `sidebar.dock`, `sidebar.follow_pane`, `sidebar.git_footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open_with`, `sidebar.preview`, `sidebar.remember_view`, `sound.agent_blocked`, `sound.agent_done`, `sound.blocked_path`, `sound.done_path`, `theme.agent_blocked`, `theme.agent_done`, `theme.agent_idle`, `theme.agent_working`, `theme.focus_border`, `theme.idle_border`, `theme.pane_title`, `theme.sidebar_active_bg`, `theme.sidebar_active_fg`, `theme.sidebar_bg`, `theme.sidebar_fg`, `theme.status_bg`, `theme.status_fg`, `theme.tab_active_bg`, `theme.tab_active_fg`, `theme.tab_idle_bg`, `theme.tab_idle_fg`, `ui.pane_buttons`, `ui.sidebar`, `ui.status_bar`, `ui.tab_bar`
+- Config keys: `general.cwd`, `general.mouse-hover`, `general.scroll-step`, `general.scrollback`, `keys.bindings`, `keys.direct-bindings`, `sidebar.ai-commit`, `sidebar.dock`, `sidebar.follow-pane`, `sidebar.git-footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open-with`, `sidebar.preview`, `sidebar.remember-view`, `sound.agent-blocked`, `sound.agent-done`, `theme.agent-blocked`, `theme.agent-done`, `theme.agent-idle`, `theme.agent-working`, `theme.focus-border`, `theme.idle-border`, `theme.pane-title`, `theme.sidebar-active-bg`, `theme.sidebar-active-fg`, `theme.sidebar-bg`, `theme.sidebar-fg`, `theme.status-bg`, `theme.status-fg`, `theme.tab-active-bg`, `theme.tab-active-fg`, `theme.tab-idle-bg`, `theme.tab-idle-fg`, `ui.agent_panel_scope`, `ui.pane-borders`, `ui.pane-buttons`, `ui.sidebar`, `ui.status-bar`, `ui.tab-bar`, `ui.toast.enabled`
