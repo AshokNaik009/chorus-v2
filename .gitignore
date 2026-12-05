@@ -49,3 +49,4 @@ coverage/
 #   patches/                          the node-pty glibc patch pnpm applies on install
 #   bench/RESULTS.md                  a measured result, not an artifact
 #   .github/                          the release matrix
+.archify/
