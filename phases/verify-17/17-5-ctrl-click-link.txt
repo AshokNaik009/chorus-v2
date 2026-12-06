@@ -1,0 +1,37 @@
+PASS 17-5-ctrl-click-link
+expected: Ctrl+hover underlines the link; Ctrl+click opens https://example.com/docs ($BROWSER stands in for open/xdg-open)
+
+--- evidence ---
+Ctrl+hover underlines the URL cells: true; Ctrl+click ran $BROWSER with: "https://example.com/docs"
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$ echo visit https://example.com/docs now                                     │
+                              │visit https://example.com/docs now                                            │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys

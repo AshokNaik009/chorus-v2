@@ -1,0 +1,37 @@
+PASS 17-5-copy-on-select-off
+expected: with copy_on_select = false the release copies nothing; Ctrl+C then copies the selection
+
+--- evidence ---
+not copied on release: true; after Ctrl+C: "keep-me"
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$ echo keep-me-here                                                           │
+                              │keep-me-here                                                                  │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                          ┌───────────────────────┐                           │
+                              │                          │● copied to clipboard  │                           │
+                             «╰──────────────────────────└───────────────────────┘───────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys

@@ -80,6 +80,7 @@ import {
   MOD_ALT,
   MOD_CTRL,
   MOD_SHIFT,
+  MOD_SUPER,
   encodeBracketedPaste,
   encodeKey,
   encodeMouse,
@@ -88,7 +89,7 @@ import {
   type Key,
   type MouseEvent
 } from '@leap-chorus/input'
-import { ATTR_INVERSE, encodeWritePayload } from '@leap-chorus/protocol'
+import { ATTR_INVERSE, ATTR_UNDERLINE, encodeWritePayload } from '@leap-chorus/protocol'
 import {
   EMPTY_STATE,
   activeTab,
@@ -125,7 +126,12 @@ import {
 import type { ScmOutcome } from './scm.js'
 import { drawerCommand, drawerMenu } from './drawers.js'
 import { editorArgs, explainNoEditor, resolveExternalEditor, type ExternalEditor } from './editor.js'
-import { copyToClipboard } from './clipboard.js'
+import { copyToClipboard, writeClipboard } from './clipboard.js'
+import { offsetFromThumbTop, renderPaneScrollbar, reservesGutter, scrollbarThumb, wordBoundsAt, type ScrollMetrics } from './pane-scrollbar.js'
+import { CLIPBOARD_TOAST_MS, NotificationToasts, renderClipboardToast, renderNotificationCard } from './toasts.js'
+import { CopyMode, type CopyHost, type CopyMetrics } from './copy-mode.js'
+import { KeyHelp, keyHelpGroups } from './key-help.js'
+import { GotoNavigator, type GotoOutcome } from './goto.js'
 import type { ExplorerOutcome } from './explorer.js'
 import { SidebarPanels, panelSettings, type PanelOutcome, type ViewId } from './panel.js'
 import type { PreviewOutcome } from './preview.js'
@@ -375,6 +381,34 @@ export class TuiApp {
   private navigateCursor: string | null = null
   /** In resize mode, the prefix was pressed: the next key may be the resize binding again. */
   private resizePrefix = false
+  /** herdr's key-help overlay (`keys.help`), or null. */
+  private keyHelp: KeyHelp | null = null
+  /** herdr's public pane ids (`w1:p2`) by our pane id, from `state.get`. */
+  private publicPaneIds: Readonly<Record<string, string>> = {}
+  /**
+   * herdr's mouse text selection: absolute rows (0 = oldest history row), so it stays
+   * on the text when the pane scrolls. `dragged` separates a drag from a plain click.
+   */
+  private selection: {
+    paneId: string
+    anchor: { row: number; col: number }
+    cursor: { row: number; col: number }
+    dragged: boolean
+    /** A double-click word selection: copied on release even without a drag. */
+    word: boolean
+  } | null = null
+  /** The last left press, for herdr's double-click (same pane, ≤350 ms, ±1 cell). */
+  private lastPress: { paneId: string; at: number; column: number; row: number } | null = null
+  /** herdr's Ctrl+hover link: the screen cells to underline, or null. */
+  private linkHover: { paneId: string; y: number; x0: number; x1: number } | null = null
+  /** The cell the last Ctrl+hover lookup was for, so a sweep within one cell asks once. */
+  private linkHoverCell = ''
+  /** A scrollbar thumb being dragged: which pane, and where on the thumb it was grabbed. */
+  private scrollDrag: { paneId: string; grab: number; sentAt: number } | null = null
+  /** herdr's copy mode on one pane, or null. */
+  private copy: CopyMode | null = null
+  /** herdr's Go To navigator (`keys.goto`), or null. */
+  private goto: GotoNavigator | null = null
   /** The divider being dragged, or null. See `handleDivider`. */
   private drag: {
     tabId: string
@@ -581,7 +615,8 @@ export class TuiApp {
       try {
         for (;;) {
           this.refreshPending = false
-          const { state } = await this.options.client.call('state.get', {})
+          const { state, publicPaneIds } = await this.options.client.call('state.get', {})
+          if (publicPaneIds !== undefined) this.publicPaneIds = publicPaneIds
           this.adoptState(state)
           if (!this.refreshPending) return
         }
@@ -944,9 +979,9 @@ export class TuiApp {
         void this.loadConfig()
         return
       case 'client.notification': {
-        // herdr's `notification.show` toast. There is no toast surface yet (phase 17),
-        // so it takes the status line, where a pane action's message already goes.
-        this.setStatus(event.body === null ? event.title : `${event.title}: ${event.body}`)
+        // herdr's `notification.show`: a custom card, no target.
+        this.toasts.push({ kind: 'custom', title: event.title, body: event.body ?? '', paneId: null, ...(event.position === undefined ? {} : { position: event.position }) })
+        this.scheduleToastRedraw()
         if (event.sound !== 'none' && this.config.sound.enabled) {
           const kind: SoundKind = event.sound === 'request' ? 'blocked' : 'done'
           const own = kind === 'blocked' ? this.config.sound.blockedPath : this.config.sound.donePath
@@ -1073,6 +1108,17 @@ export class TuiApp {
   }
 
   /**
+   * The character a modal surface (copy mode, Go To, key help) reads: `typedChar`, with a
+   * shifted letter upper-cased when the terminal reported only the base key and Shift —
+   * herdr's `keybind_help_text_char`, so `V`, `G` and `W` reach copy mode as themselves.
+   */
+  private modalChar(key: Key): string | undefined {
+    const char = key.modifiers === 0 || hasModifier(key.modifiers, MOD_SHIFT) || hasModifier(key.modifiers, MOD_CTRL) ? (key.text ?? (hasModifier(key.modifiers, MOD_SHIFT) && key.shiftedChar !== undefined ? key.shiftedChar : key.char)) : key.char
+    if (char !== undefined && key.text === undefined && key.shiftedChar === undefined && hasModifier(key.modifiers, MOD_SHIFT) && /^[a-z]$/u.test(char)) return char.toUpperCase()
+    return char
+  }
+
+  /**
    * A keystroke as the docked panel wants it.
    *
    * The panel needs more than `(name, char)`: it has text fields *and* chorded
@@ -1130,6 +1176,17 @@ export class TuiApp {
 
   private async handleKey(key: Key, bytes: Uint8Array): Promise<void> {
     this.cancelDockDrag()
+    // herdr: a selection left on screen (`copy_on_select = false`) is copied by Ctrl+C or
+    // Cmd+C; any other key clears it and goes on as usual.
+    if (this.selection !== null && (this.selection.dragged || this.selection.word)) {
+      const copyKey = key.name === 'char' && key.char === 'c' && (hasModifier(key.modifiers, MOD_CTRL) || hasModifier(key.modifiers, MOD_SUPER))
+      if (copyKey) {
+        await this.copySelection()
+        return
+      }
+      this.selection = null
+      this.requestRender()
+    }
     // A prompt owns the keyboard while it is open: the point of typing a name is that
     // the letters do not also run commands or reach the pane.
     if (this.prompt !== null) {
@@ -1162,6 +1219,23 @@ export class TuiApp {
     // dialog above: a confirm raised *from* the overlay still has to answer first.
     if (this.diff !== null) {
       await this.applyDiffOutcome(this.diff.handleKey(key.name, key.char, diffArea(this.cols, this.rows)))
+      return
+    }
+    if (this.goto !== null) {
+      await this.applyGotoOutcome(this.goto.handleKey(key.name, this.modalChar(key), (key.modifiers & 4) !== 0))
+      return
+    }
+    if (this.keyHelp !== null) {
+      if (this.keyHelp.handleKey(key.name, this.modalChar(key), (key.modifiers & 4) !== 0) === 'close') this.keyHelp = null
+      this.requestRender()
+      return
+    }
+    if (this.copy !== null && this.copy.paneId !== this.state.focusedPaneId) this.copy = null
+    // Copy mode keeps the prefix: herdr leaves for prefix mode and comes back after it.
+    if (this.copy !== null && !this.prefixArmed && !isPrefix(this.keymap, key)) {
+      const outcome = await this.copy.handleKey(key.name, this.modalChar(key), (key.modifiers & 4) !== 0, (key.modifiers & 2) !== 0)
+      if (outcome === 'exit') this.copy = null
+      this.requestRender()
       return
     }
     if (this.mode === 'resize') {
@@ -1298,6 +1372,244 @@ export class TuiApp {
     if (direction !== null) await this.runCommand(`pane.resize-${direction}`)
   }
 
+
+  /** The cells a pane's program draws into: the inner rect less herdr's scrollbar gutter. */
+  private terminalRect(inner: Rect, snapshot: TerminalSnapshot | null): Rect {
+    return reservesGutter(this.config.ui.paneScrollbars, inner, snapshot?.buffer === 'alternate') ? { ...inner, width: inner.width - 1 } : inner
+  }
+
+  private scrollMetrics(snapshot: TerminalSnapshot, record: PaneRecord, rows: number): ScrollMetrics {
+    return { offset: record.scrollOffset, max: snapshot.scrollbackLines, viewport: rows }
+  }
+
+  private renderGutter(paneId: string, inner: Rect, term: Rect, snapshot: TerminalSnapshot, record: PaneRecord, focused: boolean): void {
+    const track: Rect = { x: term.x + term.width, y: inner.y, width: 1, height: inner.height }
+    this.back.fill(track, ' ', DEFAULT_STYLE)
+    if (snapshot.scrollbackLines > 0) renderPaneScrollbar(this.back, track, this.scrollMetrics(snapshot, record, inner.height), focused, this.palette)
+    this.scrollTracks.set(paneId, track)
+  }
+
+  /** Where each pane's scrollbar track was drawn this frame. */
+  private readonly scrollTracks = new Map<string, Rect>()
+
+  /** herdr's selection highlight: `selection_bg` over the selected cells. */
+  private renderSelection(term: Rect, snapshot: TerminalSnapshot, record: PaneRecord): void {
+    const selection = this.selection
+    if (selection === null || (!selection.dragged && !selection.word)) return
+    const top = snapshot.scrollbackLines - record.scrollOffset
+    const [start, end] = orderPoints(selection.anchor, selection.cursor)
+    for (let y = 0; y < term.height; y++) {
+      const row = top + y
+      if (row < start.row || row > end.row) continue
+      const from = row === start.row ? start.col : 0
+      const to = row === end.row ? end.col : term.width - 1
+      for (let x = Math.max(0, from); x <= Math.min(term.width - 1, to); x++) {
+        const cell = this.back.get(term.x + x, term.y + y)
+        if (cell.width === 0) continue
+        this.back.setCell(term.x + x, term.y + y, cell.char, cell.width, this.palette.selection.fg, this.palette.selection.bg, cell.attrs)
+      }
+    }
+  }
+
+  /** Copy the selection (inclusive of its last cell, as herdr's is) and clear it. */
+  private async copySelection(): Promise<void> {
+    const selection = this.selection
+    this.selection = null
+    this.requestRender()
+    if (selection === null) return
+    const [start, end] = orderPoints(selection.anchor, selection.cursor)
+    try {
+      const read = await this.options.client.call('pane.selection.read', { paneId: selection.paneId, anchor: start, cursor: { row: end.row, col: end.col + 1 } })
+      const text = read.text.split('\n').map((line) => line.trimEnd()).join('\n')
+      if (text.length > 0) await this.copyText(text)
+    } catch (error) {
+      this.setStatus(messageOf(error))
+    }
+  }
+
+  /**
+   * herdr's pane mouse: the scrollbar gutter (click jumps, drag scrolls) and text
+   * selection in a pane whose program did not ask for the mouse. True when consumed.
+   */
+  private async handlePaneMouse(mouse: MouseEvent): Promise<boolean> {
+    // A thumb drag in progress follows the pointer wherever it goes.
+    if (this.scrollDrag !== null) {
+      const drag = this.scrollDrag
+      if (mouse.kind === 'up') {
+        this.scrollDrag = null
+        await this.scrollThumbTo(drag.paneId, mouse.row - drag.grab)
+        return true
+      }
+      if (mouse.kind === 'drag') {
+        const now = Date.now()
+        // herdr sends at most one scroll request every 33 ms, plus a final one on release.
+        if (now - drag.sentAt >= 33) {
+          drag.sentAt = now
+          await this.scrollThumbTo(drag.paneId, mouse.row - drag.grab)
+        }
+        return true
+      }
+    }
+    if (mouse.kind === 'down' && mouse.button === 'left') {
+      for (const [paneId, track] of this.scrollTracks) {
+        if (!contains(track, mouse.column, mouse.row)) continue
+        const view = this.views.get(paneId)
+        const record = paneById(this.state, paneId)
+        if (view?.snapshot == null || record === null) return true
+        if (paneId !== this.state.focusedPaneId) await this.call('pane.focus', { paneId })
+        const metrics = this.scrollMetrics(view.snapshot, record, track.height)
+        const thumb = scrollbarThumb(metrics, track.height)
+        if (thumb === null) return true
+        const rel = mouse.row - track.y
+        // On the thumb: drag keeps the grab point under the pointer. Elsewhere: jump so the
+        // thumb is centred on the click.
+        const grab = rel >= thumb.top && rel < thumb.top + thumb.len ? rel - thumb.top : Math.floor(thumb.len / 2)
+        this.scrollDrag = { paneId, grab, sentAt: Date.now() }
+        if (!(rel >= thumb.top && rel < thumb.top + thumb.len)) await this.scrollThumbTo(paneId, mouse.row - grab)
+        return true
+      }
+    }
+
+    // Text selection continues while dragging, wherever the pointer is.
+    const selection = this.selection
+    if (selection !== null && (mouse.kind === 'drag' || mouse.kind === 'up')) {
+      const point = this.cellAt(selection.paneId, mouse.column, mouse.row, true)
+      if (point !== null && mouse.kind === 'drag') {
+        if (point.row !== selection.cursor.row || point.col !== selection.cursor.col) selection.dragged = true
+        selection.cursor = point
+        if (point.edge !== 0) this.scrollPane(selection.paneId, point.edge < 0 ? 'scrollup' : 'scrolldown')
+        this.requestRender()
+        return true
+      }
+      if (mouse.kind === 'up') {
+        if (selection.dragged || selection.word) {
+          if (this.config.ui.copyOnSelect) await this.copySelection()
+        } else this.selection = null
+        this.requestRender()
+        return true
+      }
+    }
+    // herdr: Ctrl+click opens an http(s) link; anything else goes on to the pane.
+    if (mouse.kind === 'down' && mouse.button === 'left' && hasModifier(mouse.modifiers, MOD_CTRL)) {
+      const link = await this.linkAt(mouse.column, mouse.row)
+      if (link !== null && /^https?:\/\//iu.test(link.url)) {
+        openUrl(link.url)
+        return true
+      }
+      return false
+    }
+    if (mouse.kind === 'down' && mouse.button === 'left' && mouse.modifiers === 0) {
+      const target = this.visiblePanes().find((entry) => contains(innerOf(entry.rect), mouse.column, mouse.row))
+      if (target === undefined) return false
+      const view = this.views.get(target.paneId)
+      if ((view?.snapshot?.keyboard?.mouseTracking ?? 'none') !== 'none') return false
+      const point = this.cellAt(target.paneId, mouse.column, mouse.row, false)
+      if (point === null) return false
+      this.releaseDock()
+      if (target.paneId !== this.state.focusedPaneId) await this.call('pane.focus', { paneId: target.paneId })
+      const previous = this.lastPress
+      const now = Date.now()
+      this.lastPress = { paneId: target.paneId, at: now, column: mouse.column, row: mouse.row }
+      const double = previous !== null && previous.paneId === target.paneId && now - previous.at <= 350 && Math.abs(previous.column - mouse.column) <= 1 && Math.abs(previous.row - mouse.row) <= 1
+      if (double) {
+        this.lastPress = null
+        try {
+          const read = await this.options.client.call('pane.selection.read', { paneId: target.paneId, anchor: { row: point.row, col: 0 }, cursor: { row: point.row, col: 100_000 } })
+          const bounds = wordBoundsAt(read.text, point.col)
+          if (bounds !== null) {
+            this.selection = { paneId: target.paneId, anchor: { row: point.row, col: bounds[0] }, cursor: { row: point.row, col: bounds[1] - 1 }, dragged: false, word: true }
+            this.requestRender()
+            return true
+          }
+        } catch {
+          // A failed read is a click.
+        }
+      }
+      this.selection = { paneId: target.paneId, anchor: { row: point.row, col: point.col }, cursor: { row: point.row, col: point.col }, dragged: false, word: false }
+      return true
+    }
+    return false
+  }
+
+  /** The absolute cell under the pointer in a pane; `clamp` pins it inside, `edge` says past top (-1) or bottom (1). */
+  private cellAt(paneId: string, column: number, row: number, clamp: boolean): { row: number; col: number; edge: number } | null {
+    const entry = this.visiblePanes().find((candidate) => candidate.paneId === paneId)
+    const view = this.views.get(paneId)
+    const record = paneById(this.state, paneId)
+    if (entry === undefined || view?.snapshot == null || record === null) return null
+    const term = this.terminalRect(this.paneBorders() ? innerOf(entry.rect) : entry.rect, view.snapshot)
+    if (!clamp && !contains(term, column, row)) return null
+    const edge = row < term.y ? -1 : row >= term.y + term.height ? 1 : 0
+    const y = Math.max(0, Math.min(term.height - 1, row - term.y))
+    const x = Math.max(0, Math.min(term.width - 1, column - term.x))
+    return { row: view.snapshot.scrollbackLines - record.scrollOffset + y, col: x, edge }
+  }
+
+  /** Scroll so the thumb's top sits on screen row `thumbTop`. */
+  private async scrollThumbTo(paneId: string, thumbTop: number): Promise<void> {
+    const track = this.scrollTracks.get(paneId)
+    const view = this.views.get(paneId)
+    const record = paneById(this.state, paneId)
+    if (track === undefined || view?.snapshot == null || record === null) return
+    const offset = offsetFromThumbTop(this.scrollMetrics(view.snapshot, record, track.height), track.height, thumbTop - track.y)
+    if (offset !== record.scrollOffset) await this.call('pane.scroll', { paneId, offsetFromBottom: offset })
+  }
+
+  /** What copy mode needs to know about its pane: the snapshot's history and the record's scroll. */
+  private copyMetrics(paneId: string): CopyMetrics | null {
+    const view = this.views.get(paneId)
+    const record = paneById(this.state, paneId)
+    if (view === undefined || view.snapshot === null || record === null) return null
+    const snapshot = view.snapshot
+    return {
+      scrollback: snapshot.scrollbackLines,
+      offset: record.scrollOffset,
+      rows: view.rows,
+      cols: view.cols,
+      cursor: { x: snapshot.cursor.x, y: snapshot.cursor.y, visible: snapshot.cursor.visible }
+    }
+  }
+
+  private copyHost(paneId: string): CopyHost {
+    return {
+      call: async <T,>(method: string, params: Record<string, unknown>): Promise<T | null> => {
+        try {
+          const result = (await this.options.client.call(method as never, params as never)) as T
+          if (method === 'pane.scroll') await this.refreshState()
+          return result
+        } catch (error) {
+          this.setStatus(messageOf(error))
+          return null
+        }
+      },
+      metrics: () => this.copyMetrics(paneId),
+      copy: (text) => this.copyText(text)
+    }
+  }
+
+  /** herdr's clipboard write plus its `● copied to clipboard` toast (status line until the toast slice). */
+  private async copyText(text: string): Promise<void> {
+    const result = await writeClipboard(this.options.write, text)
+    if (result.ok && this.config.toast.clipboardEnabled) {
+      this.clipboardToastUntil = Date.now() + CLIPBOARD_TOAST_MS
+      this.scheduleToastRedraw()
+    }
+    this.requestRender()
+  }
+
+  /** Go To's answer: herdr focuses the pane (or workspace) and closes. */
+  private async applyGotoOutcome(outcome: GotoOutcome): Promise<void> {
+    if (outcome.kind === 'close') this.goto = null
+    else if (outcome.kind === 'pane') {
+      this.goto = null
+      await this.call('pane.focus', { paneId: outcome.id })
+    } else if (outcome.kind === 'workspace') {
+      this.goto = null
+      await this.call('workspace.focus', { workspaceId: outcome.id })
+    }
+    this.requestRender()
+  }
+
   private exitMode(): void {
     this.mode = null
     this.navigateCursor = null
@@ -1339,6 +1651,11 @@ export class TuiApp {
    * from a multiplexer and what `pane.scroll` is for.
    */
   private async handleMouse(mouse: MouseEvent): Promise<void> {
+    // herdr: a left click on the visible notification card opens its target.
+    if (mouse.kind === 'down' && this.toastRect !== null && contains(this.toastRect, mouse.column, mouse.row) && this.toasts.current() !== null) {
+      await this.openNotificationTarget()
+      return
+    }
     if (this.prompt !== null) {
       if (mouse.kind !== 'down') return
       const area = promptArea(this.cols, this.rows)
@@ -1384,6 +1701,22 @@ export class TuiApp {
       await this.applyDiffOutcome(this.diff.handleClick(mouse.column, mouse.row, area))
       return
     }
+    if (this.goto !== null) {
+      if (mouse.kind === 'scrollup' || mouse.kind === 'scrolldown') {
+        this.goto.scrollBy(mouse.kind === 'scrollup' ? -1 : 1)
+        this.requestRender()
+      } else if (mouse.kind === 'down') await this.applyGotoOutcome(this.goto.handleClick(mouse.row, this.cols, this.rows))
+      return
+    }
+    if (this.keyHelp !== null) {
+      if (mouse.kind === 'scrollup' || mouse.kind === 'scrolldown') this.keyHelp.scrollBy(mouse.kind === 'scrollup' ? -3 : 3)
+      else if (mouse.kind === 'down') {
+        const area = this.keyHelp.area(this.cols, this.rows)
+        if (area === null || !contains(area, mouse.column, mouse.row)) this.keyHelp = null
+      }
+      this.requestRender()
+      return
+    }
     // The dialog swallows every mouse event while it is open, inside its bounds or
     // not: a click that fell through to a pane behind a modal is a click nobody meant.
     if (this.settings !== null) {
@@ -1425,6 +1758,7 @@ export class TuiApp {
     if (await this.handleStatusClick(mouse)) return
     if (await this.handleChromeClick(mouse)) return
 
+    if (await this.handlePaneMouse(mouse)) return
     const target = this.visiblePanes().find((entry) => contains(innerOf(entry.rect), mouse.column, mouse.row))
     if (!target) return
     const view = this.views.get(target.paneId)
@@ -1486,7 +1820,45 @@ export class TuiApp {
     // one sidebar row, or across a pane's middle, redraws nothing.
     const after = { sidebar: this.sidebarHoverRow(), button: this.hoveredButtonKey() }
     if (before.sidebar !== after.sidebar || before.button !== after.button) this.requestRender()
+    void this.trackLinkHover(mouse)
     return true
+  }
+
+  /** herdr's link hover: with Ctrl held, the link under the pointer is underlined. */
+  private async trackLinkHover(mouse: MouseEvent): Promise<void> {
+    const cell = `${mouse.column},${mouse.row}`
+    if (!hasModifier(mouse.modifiers, MOD_CTRL)) {
+      this.linkHoverCell = ''
+      if (this.linkHover !== null) {
+        this.linkHover = null
+        this.requestRender()
+      }
+      return
+    }
+    if (cell === this.linkHoverCell) return
+    this.linkHoverCell = cell
+    const found = await this.linkAt(mouse.column, mouse.row)
+    if (this.linkHoverCell !== cell) return
+    const next = found === null || found.range === null ? null : { paneId: found.paneId, y: mouse.row, x0: found.term.x + found.range.start.col, x1: found.term.x + found.range.end.col }
+    if (JSON.stringify(next) !== JSON.stringify(this.linkHover)) {
+      this.linkHover = next
+      this.requestRender()
+    }
+  }
+
+  /** The link under a screen cell, through the daemon's `pane.link.activate`. */
+  private async linkAt(column: number, row: number): Promise<{ paneId: string; url: string; range: { start: { col: number }; end: { col: number } } | null; term: Rect } | null> {
+    const entry = this.visiblePanes().find((candidate) => contains(innerOf(candidate.rect), column, row))
+    if (entry === undefined) return null
+    const view = this.views.get(entry.paneId)
+    const term = this.terminalRect(this.paneBorders() ? innerOf(entry.rect) : entry.rect, view?.snapshot ?? null)
+    if (!contains(term, column, row)) return null
+    try {
+      const result = await this.options.client.call('pane.link.activate', { paneId: entry.paneId, viewportRow: row - term.y, col: column - term.x })
+      return result.url === null ? null : { paneId: entry.paneId, url: result.url, range: result.range, term }
+    } catch {
+      return null
+    }
   }
 
   /** The sidebar's hovered row, or -1 when the pointer is elsewhere. */
@@ -2128,8 +2500,8 @@ export class TuiApp {
       const title = `${agent} ${event === 'blocked' ? 'needs attention' : 'finished'}`
       const context = this.notificationContext(current)
       if (delivery === 'herdr') {
-        this.setStatus(`${title}: ${context}`)
-        this.notificationTarget = pane.paneId
+        this.toasts.push({ kind: event === 'blocked' ? 'attention' : 'finished', title, body: context, paneId: pane.paneId })
+        this.scheduleToastRedraw()
         this.requestRender()
       } else if (delivery === 'terminal') {
         const sequence = terminalNotificationSequence(process.env, title, context)
@@ -2150,6 +2522,31 @@ export class TuiApp {
     this.pendingNotifications.set(pane.paneId, timer)
   }
 
+  /** herdr's `focus_visible_notification`: drop the visible card, promote the next, focus its pane. */
+  private async openNotificationTarget(): Promise<void> {
+    const toast = this.toasts.dismiss()
+    this.scheduleToastRedraw()
+    this.requestRender()
+    if (toast === null || toast.paneId === null || paneById(this.state, toast.paneId) === null) return
+    await this.call('pane.focus', { paneId: toast.paneId })
+  }
+
+  /** One timer for whichever toast expires next; expiry is a redraw. */
+  private scheduleToastRedraw(): void {
+    if (this.toastTimer !== null) clearTimeout(this.toastTimer)
+    this.toastTimer = null
+    const card = this.toasts.remainingMs()
+    const clip = this.clipboardToastUntil > Date.now() ? this.clipboardToastUntil - Date.now() : null
+    const next = [card, clip].filter((ms): ms is number => ms !== null)
+    if (next.length === 0) return
+    this.toastTimer = setTimeout(() => {
+      this.toastTimer = null
+      this.requestRender()
+      this.scheduleToastRedraw()
+    }, Math.min(...next) + 10)
+    this.toastTimer.unref()
+  }
+
   /** herdr's `notification_context`: `workspace · n`, plus the tab when there are several. */
   private notificationContext(pane: PaneRecord): string {
     const owner = tabContaining(this.state, pane.paneId)
@@ -2165,7 +2562,13 @@ export class TuiApp {
   }
 
   /** The pane the last in-app notification was about (herdr's `open_notification_target`). */
-  private notificationTarget: string | null = null
+  /** herdr's in-app notification cards (`ui.toast.delivery = "herdr"`). */
+  private readonly toasts = new NotificationToasts()
+  /** Where the visible card was drawn, so a click on it opens its target. */
+  private toastRect: Rect | null = null
+  /** When the clipboard toast (`● copied to clipboard`) disappears. */
+  private clipboardToastUntil = 0
+  private toastTimer: NodeJS.Timeout | null = null
   /** The pane focused before the current one (herdr's `last_pane`). */
   private previousPaneId: string | null = null
   /** `command.manifest`'s answer, refetched after a config change. */
@@ -3741,6 +4144,28 @@ export class TuiApp {
       case 'workspace.create':
         await this.createWorkspaceInteractive()
         return
+      case 'client.copy-mode': {
+        const paneId = this.state.focusedPaneId
+        if (paneId === null) return
+        if (this.copy?.paneId === paneId) return
+        const metrics = this.copyMetrics(paneId)
+        if (metrics === null) return
+        this.copy = new CopyMode(paneId, this.copyHost(paneId), metrics)
+        this.requestRender()
+        return
+      }
+      case 'client.goto':
+        this.goto = new GotoNavigator(this.state, this.repoSummaries, this.publicPaneIds)
+        this.requestRender()
+        return
+      case 'client.key-help': {
+        const custom = this.config.keys.commands
+          .map((entry) => ({ label: entry.key.join(' / '), description: entry.description }))
+          .filter((entry) => entry.label.length > 0)
+        this.keyHelp = new KeyHelp(keyHelpGroups(resolveKeymap(this.config), prefixChords(this.config).map((chord) => describeChord(chord)), custom))
+        this.requestRender()
+        return
+      }
       case 'client.settings': {
         const dialog = new SettingsDialog(this.config.themeName, this.keyReference())
         dialog.sound = { ...this.config.sound }
@@ -3889,11 +4314,7 @@ export class TuiApp {
         return
       }
       case 'client.open-notification-target': {
-        const target = this.notificationTarget
-        this.notificationTarget = null
-        if (target === null || paneById(this.state, target) === null) return
-        this.status = ''
-        await this.call('pane.focus', { paneId: target })
+        await this.openNotificationTarget()
         return
       }
       case 'client.detach':
@@ -4024,6 +4445,7 @@ export class TuiApp {
       const zoomed = activeTab(this.state)?.zoomed ?? false
       const framed = this.paneBorders(visible.length)
       this.revealing = false
+      this.scrollTracks.clear()
       for (const entry of visible) {
         const view = this.views.get(entry.paneId)
         const record = paneById(this.state, entry.paneId)
@@ -4058,9 +4480,21 @@ export class TuiApp {
         }
         if (inner.width <= 0 || inner.height <= 0) continue
         if (view.snapshot) {
-          blitSnapshot(this.back, inner, view.snapshot)
-          if (entry.focused) {
-            cursor = snapshotCursor(inner, view.snapshot)
+          const term = this.terminalRect(inner, view.snapshot)
+          blitSnapshot(this.back, term, view.snapshot)
+          if (term.width < inner.width) {
+            this.renderGutter(entry.paneId, inner, term, view.snapshot, record, entry.focused)
+          }
+          if (this.selection !== null && this.selection.paneId === entry.paneId) this.renderSelection(term, view.snapshot, record)
+          if (this.linkHover !== null && this.linkHover.paneId === entry.paneId) {
+            for (let x = this.linkHover.x0; x < this.linkHover.x1; x++) {
+              const cell = this.back.get(x, this.linkHover.y)
+              this.back.setCell(x, this.linkHover.y, cell.char, cell.width, cell.fg, cell.bg, cell.attrs | ATTR_UNDERLINE)
+            }
+          }
+          if (this.copy !== null && this.copy.paneId === entry.paneId) this.copy.render(this.back, term, this.palette)
+          else if (entry.focused) {
+            cursor = snapshotCursor(term, view.snapshot)
             // herdr's `experimental.reveal_hidden_cursor_for_cjk_ime`: keep the native
             // cursor at the anchor of an agent that hid it, so an IME candidate window
             // follows the text; the top-left when the pane reports none.
@@ -4142,6 +4576,11 @@ export class TuiApp {
         })
         this.settings.render(this.back, { x: area.x + 1, y: area.y + 1, width: area.width - 2, height: area.height - 2 }, this.palette)
       }
+      if (this.goto !== null) {
+        this.goto.update(this.state, this.repoSummaries, this.publicPaneIds)
+        this.goto.render(this.back, this.cols, this.rows, this.palette)
+      }
+      if (this.keyHelp !== null) this.keyHelp.render(this.back, this.cols, this.rows, this.palette)
       if (this.prompt !== null) {
         const area = promptArea(this.cols, this.rows)
         renderBlock(this.back, area, {
@@ -4178,6 +4617,11 @@ export class TuiApp {
         })
         this.confirm.render(this.back, area, this.palette)
       }
+      // herdr's toasts sit over the panes and under the dialogs above them.
+      this.toastRect = null
+      const toast = this.toasts.current()
+      if (toast !== null) this.toastRect = renderNotificationCard(this.back, { x: 0, y: 0, width: this.cols, height: this.rows - this.statusRows() }, toast, toast.position ?? this.config.toast.herdrPosition, this.palette)
+      if (this.clipboardToastUntil > Date.now()) renderClipboardToast(this.back, this.contentArea(), '● copied to clipboard', this.config.toast.clipboardPosition, this.palette)
       if (this.statusRows() > 0) {
         renderStatusBar(
           this.back,
@@ -4342,6 +4786,7 @@ export class TuiApp {
       const where = this.showSidebar() || cursor === undefined ? '' : `  → [${cursor.number}] ${workspaceTitle(cursor)}`
       return { label: 'NAVIGATE', style: { ...this.palette.status, attrs: this.palette.status.attrs | ATTR_INVERSE }, hint: `esc back  ↑/↓ workspace  tab pane  ${helpKey} keybinds${where}` }
     }
+    if (this.copy !== null && !this.prefixArmed) return { label: 'COPY', style: { ...this.palette.status, attrs: this.palette.status.attrs | ATTR_INVERSE }, hint: this.copy.hint() }
     if (this.mode === 'resize') return { label: 'RESIZE', style: this.palette.mauve, hint: ' h/l width  j/k height  esc done' }
     return null
   }
@@ -4360,7 +4805,7 @@ export class TuiApp {
       if (!view || view.sessionId === null) continue
       const record = paneById(this.state, entry.paneId)
       if (record?.exited === true) continue
-      const inner = framed ? innerOf(entry.rect) : entry.rect
+      const inner = this.terminalRect(framed ? innerOf(entry.rect) : entry.rect, view.snapshot)
       const cols = Math.max(1, inner.width)
       const rows = Math.max(1, inner.height)
       if (cols !== view.cols || rows !== view.rows) {
@@ -4451,6 +4896,26 @@ function emptyStats(): FrameStats {
 }
 
 /** The content rect inside a pane's single-cell border. */
+/**
+ * Open a URL the way herdr does (`open` on macOS, `xdg-open` elsewhere). `$BROWSER`,
+ * when set, is used instead — the convention xdg-open itself follows.
+ */
+function openUrl(url: string): void {
+  const browser = process.env['BROWSER']
+  const command = browser !== undefined && browser.length > 0 ? browser : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  try {
+    const child = spawn(command, [url], { detached: true, stdio: 'ignore' })
+    child.on('error', () => {})
+    child.unref()
+  } catch {
+    // No opener: nothing to do.
+  }
+}
+
+function orderPoints(a: { row: number; col: number }, b: { row: number; col: number }): [{ row: number; col: number }, { row: number; col: number }] {
+  return a.row < b.row || (a.row === b.row && a.col <= b.col) ? [a, b] : [b, a]
+}
+
 export function innerOf(paneRect: Rect): Rect {
   return {
     x: paneRect.x + 1,

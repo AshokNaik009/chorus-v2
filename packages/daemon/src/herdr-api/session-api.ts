@@ -188,7 +188,8 @@ export function notificationShow(context: HerdrContext, params: Params): Result 
     event: 'client.notification',
     title,
     body,
-    sound: sound as (typeof SOUNDS)[number]
+    sound: sound as (typeof SOUNDS)[number],
+    ...(typeof position === 'string' ? { position: position as (typeof POSITIONS)[number] } : {})
   })
   if (sent === 0) return { type: 'notification_show', shown: false, reason: 'no_foreground_client' }
   shell.lastNotificationAt = now

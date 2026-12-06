@@ -10,7 +10,7 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,19 @@ async function waitUntil(check, timeoutMs = 8000) {
   return false
 }
 
+async function waitForFile(path, timeoutMs) {
+  let text = null
+  await waitUntil(async () => {
+    try {
+      text = readFileSync(path, 'utf8')
+      return true
+    } catch {
+      return false
+    }
+  }, timeoutMs).catch(() => {})
+  return text
+}
+
 class Tui {
   static async start({ cols = 110, rows = 30, config = '', home } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'v17-'))
@@ -51,8 +64,11 @@ class Tui {
       TERM: 'xterm-256color',
       PS1: '$ ',
       SHELL: '/bin/bash',
-      BASH_SILENCE_DEPRECATION_WARNING: '1'
+      BASH_SILENCE_DEPRECATION_WARNING: '1',
+      // Stands in for open / xdg-open: appends the URL to a file instead of opening a browser.
+      BROWSER: join(root, 'browser.sh')
     }
+    writeFileSync(env.BROWSER, `#!/bin/sh\nprintf '%s' "$1" > '${join(root, 'browser.log')}'\n`, { mode: 0o755 })
     const daemonPid = spawnDetachedDaemon({ paths, env })
     await waitUntil(async () => (await probeDaemon(paths)) !== null, 10000)
     const term = pty.spawn(process.execPath, [CLIENT, '--data-root', root, '--cwd', homeDir], { name: 'xterm-256color', cols, rows, cwd: homeDir, env })
@@ -86,6 +102,22 @@ class Tui {
   async snapshot() {
     await this.emulator.write(new Uint8Array(0))
     return this.emulator.snapshot(0, 'active')
+  }
+
+  get browserLog() {
+    return join(this.root, 'browser.log')
+  }
+
+  /** Whether every cell of row y in [x0, x1) carries the underline attribute. */
+  async underlined(y, x0, x1) {
+    const row = (await this.snapshot()).lines[y]
+    let x = 0
+    for (const run of row?.runs ?? []) {
+      const end = x + run.width
+      if (end > x0 && x < x1 && (run.attrs & 8) === 0) return false
+      x = end
+    }
+    return x1 > x0
   }
 
   async waitFor(predicate, timeoutMs = 6000) {
@@ -213,6 +245,276 @@ await check('17-1-resize-mode', {}, async (tui, note) => {
   note(`split column after h×3: ${after}`)
   const changed = before > 0 && after > 0 && after < before
   return { ok: pill && still && left && changed, expect: "C-b r shows ' RESIZE ' + herdr's hint; h×3 moves the split left; Esc leaves" }
+})
+
+// ---- slice 2: key help and Go To -----------------------------------------------------
+
+await check('17-2-key-help', {}, async (tui, note) => {
+  tui.prefix('?')
+  const open = await tui.waitFor((s) => s.includes('keybinds') && s.includes(' esc close ') && s.includes(' global') && s.includes('prefix mode'))
+  note(`C-b ? opened herdr's key help: ${open}`)
+  tui.write('/')
+  await sleep(150)
+  for (const c of 'resize') tui.write(c)
+  const filtered = await tui.waitFor((s) => s.includes('resize mode') && s.includes('prefix+r') && !s.includes('prefix mode') && s.includes(' esc back '))
+  note(`/resize filters to the resize rows (and hides 'prefix mode'): ${filtered}`)
+  const screen = await tui.screen()
+  tui.write('\x1b')
+  await sleep(150)
+  tui.write('\x1b')
+  const closed = await tui.waitFor((s) => !s.includes(' esc close '))
+  note(`Esc, Esc closed it: ${closed}`)
+  note(`--- screen while filtered ---\n${screen}`)
+  return { ok: open && filtered && closed, expect: "C-b ? shows 'keybinds' with herdr's groups; '/resize' leaves only resize rows; Esc Esc closes" }
+})
+
+await check('17-2-goto', {}, async (tui, note) => {
+  tui.herdr('workspace', 'create')
+  tui.herdr('pane', 'split', '--direction', 'right')
+  tui.herdr('workspace', 'focus', '1')
+  await sleep(400)
+  note(`before: focused workspace [${focusedWorkspaceNumber(await tui.screen())}]`)
+  tui.prefix('g')
+  const open = await tui.waitFor((s) => s.includes(' Go to ') && s.includes('terminals') && s.includes('enter open · esc close'))
+  const listing = await tui.screen()
+  note(`C-b g opened Go to: ${open}`)
+  tui.write('/')
+  for (const c of 'w2:p1') tui.write(c)
+  const filtered = await tui.waitFor((s) => s.includes('1 terminal') && s.includes('/ w2:p1'))
+  note(`/w2:p1 filtered to one terminal: ${filtered}`)
+  tui.write('\r')
+  const focused = await tui.waitFor((s) => !s.includes(' Go to ') && focusedWorkspaceNumber(s) === '2')
+  note(`Enter focused workspace [${focusedWorkspaceNumber(await tui.screen())}]`)
+  note(tui.herdr('pane', 'current'))
+  note(`--- screen at open ---\n${listing}`)
+  return { ok: open && filtered && focused, expect: "C-b g lists panes under workspaces; '/w2:p1' leaves 1 terminal; Enter focuses it (workspace [2])" }
+})
+
+// ---- slice 3: copy mode -------------------------------------------------------------
+
+const pbpaste = () => execFileSync('pbpaste', { encoding: 'utf8' })
+const pbcopy = (text) => execFileSync('pbcopy', { input: text })
+
+await check('17-3-copy-mode', {}, async (tui, note) => {
+  const saved = pbpaste()
+  try {
+    pbcopy('before-copy-mode')
+    tui.write('seq 1 300\r')
+    await tui.waitFor((s) => s.includes('300'))
+    await sleep(300)
+    tui.prefix('[')
+    const pill = await tui.waitFor((s) => s.includes(' COPY ') && s.includes('h/j/k/l w/b/e { } move') && s.includes('q/esc exit'))
+    note(`C-b [ entered copy mode: ${pill}`)
+    tui.write('/')
+    for (const c of '150') tui.write(c)
+    tui.write('\r')
+    const found = await tui.waitFor((s) => s.includes('n/N repeat 1/1') && s.split('\n').some((line) => line.includes('150')))
+    note(`/150 found 1/1 and scrolled it into view: ${found}`)
+    const scrolled = await tui.screen()
+    tui.write('V')
+    const selecting = await tui.waitFor((s) => s.includes('v/space selecting') && s.includes('esc clear  q exit'))
+    tui.write('j')
+    await sleep(200)
+    tui.write('y')
+    const left = await tui.waitFor((s) => !s.includes(' COPY '))
+    await sleep(300)
+    const copied = pbpaste()
+    note(`clipboard after V j y: ${JSON.stringify(copied)}`)
+    const back = await tui.waitFor((s) => s.includes('300') && !s.split('\n').some((line) => /│150\s/.test(line)))
+    note(`scroll restored to where copy mode was entered: ${back}`)
+    note(`--- screen after /150 ---\n${scrolled}`)
+    return { ok: pill && found && selecting && left && copied === '150\n151' && back, expect: "C-b [ shows ' COPY '; /150 → '1/1'; V j y copies \"150\\n151\" (pbpaste); scroll returns to the bottom" }
+  } finally {
+    pbcopy(saved)
+  }
+})
+
+// ---- slice 4: toasts ----------------------------------------------------------------
+
+await check('17-4-notification-toast', { config: '[ui.toast]\ndelivery = "herdr"\n' }, async (tui, note) => {
+  note(tui.herdr('notification', 'show', 'build done', '--body', 'all green', '--position', 'top-right'))
+  const card = await tui.waitFor((s) => s.includes('● build done') && s.includes('all green'))
+  const screen = await tui.screen()
+  const topRight = screen.split('\n').slice(0, 4).some((line) => line.trimEnd().endsWith('┐') && line.includes('┌'))
+  note(`card '● build done / all green' shown: ${card}; drawn in the top-right corner: ${topRight}`)
+  const gone = await tui.waitFor((s) => !s.includes('● build done'), 8000)
+  note(`card gone after herdr's 5 s: ${gone}`)
+  note(`--- screen with the card ---\n${screen}`)
+  return { ok: card && topRight && gone, expect: "herdr notification show draws '● build done' + body top-right (its --position); it expires after 5 s" }
+})
+
+await check('17-4-attention-toast-and-open-target', { config: '[ui.toast]\ndelivery = "herdr"\ndelay_seconds = 0\n' }, async (tui, note) => {
+  note(tui.herdr('tab', 'create'))
+  await sleep(300)
+  const panes = tui.herdr('pane', 'list')
+  note(panes)
+  tui.herdr('tab', 'focus', 'w1:t2')
+  await sleep(300)
+  // Detection sees only a shell in w1:p1 and turns a reported state back to done within
+  // about a second, so the report is repeated until the TUI has seen the transition.
+  let card = false
+  for (let i = 0; i < 10 && !card; i++) {
+    tui.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'working', '--source', 'verify')
+    tui.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'blocked', '--source', 'verify')
+    card = await tui.waitFor((s) => s.includes('claude needs attention'), 800)
+  }
+  note(`'claude needs attention' card for a pane in another tab: ${card}`)
+  const screen = await tui.screen()
+  tui.prefix('o')
+  await sleep(500)
+  const focused = tui.herdr('pane', 'current')
+  note(`after C-b o: ${focused}`)
+  const gone = !(await tui.screen()).includes('claude needs attention')
+  note(`--- screen with the card ---\n${screen}`)
+  return { ok: card && focused.includes('"pane_id":"w1:p1"') && gone, expect: "a blocked agent in a background tab shows 'claude needs attention'; C-b o focuses w1:p1 and removes the card" }
+})
+
+await check('17-4-clipboard-toast', {}, async (tui, note) => {
+  const saved = pbpaste()
+  try {
+    tui.write('echo toast-me\r')
+    await tui.waitFor((s) => s.includes('toast-me'))
+    tui.prefix('[')
+    await tui.waitFor((s) => s.includes(' COPY '))
+    tui.write('/')
+    for (const c of 'toast-me') tui.write(c)
+    tui.write('\r')
+    await sleep(300)
+    tui.write('y')
+    const toast = await tui.waitFor((s) => s.includes('● copied to clipboard'))
+    const screen = await tui.screen()
+    note(`clipboard: ${JSON.stringify(pbpaste())}`)
+    const gone = await tui.waitFor((s) => !s.includes('● copied to clipboard'), 4000)
+    note(`toast shown: ${toast}; gone after 2 s: ${gone}`)
+    note(`--- screen with the toast ---\n${screen}`)
+    return { ok: toast && gone && pbpaste() === 'toast-me', expect: "copy mode y (copying the current match) shows '● copied to clipboard' for 2 s" }
+  } finally {
+    pbcopy(saved)
+  }
+})
+
+// ---- slice 5: scrollbars and mouse selection -----------------------------------------
+
+/** SGR mouse report (1-based on the wire; these take 0-based screen cells). */
+const press = (x, y) => `\x1b[<0;${x + 1};${y + 1}M`
+const drag = (x, y) => `\x1b[<32;${x + 1};${y + 1}M`
+const release = (x, y) => `\x1b[<0;${x + 1};${y + 1}m`
+/** Where on screen a text first appears: [col, row]. */
+const locate = (screen, text) => {
+  const lines = screen.split('\n')
+  for (let y = 0; y < lines.length; y++) {
+    const x = lines[y].indexOf(text)
+    if (x >= 0) return [x, y]
+  }
+  return null
+}
+
+await check('17-5-scrollbar', {}, async (tui, note) => {
+  tui.write('seq 1 300\r')
+  await tui.waitFor((s) => s.includes('300'))
+  await sleep(400)
+  const before = await tui.screen()
+  const gutter = before.split('\n').map((line) => line.lastIndexOf('▐')).find((x) => x > 0)
+  note(`thumb '▐' drawn in the gutter: column ${gutter}`)
+  const trackRows = before.split('\n').map((line, y) => (line.includes('▕') || line.includes('▐') ? y : -1)).filter((y) => y >= 0)
+  note(`track rows: ${trackRows[0]}..${trackRows.at(-1)}`)
+  tui.write(press(gutter, trackRows[0]))
+  tui.write(release(gutter, trackRows[0]))
+  const top = await tui.waitFor((s) => /│1\s/.test(s) || s.includes('seq 1 300'))
+  note(`click at the top of the track scrolled to the start of history: ${top}`)
+  const scrolled = await tui.screen()
+  note(`--- before ---\n${before}\n--- after the click ---\n${scrolled}`)
+  return { ok: gutter !== undefined && top, expect: "a pane with history draws herdr's ▕/▐ scrollbar in a reserved column; clicking the track top jumps to the start" }
+})
+
+await check('17-5-drag-select-copies', {}, async (tui, note) => {
+  const saved = pbpaste()
+  try {
+    tui.write('echo alpha-bravo-charlie\r')
+    await tui.waitFor((s) => (s.match(/alpha-bravo-charlie/g) ?? []).length >= 2)
+    const screen = await tui.screen()
+    const lines = screen.split('\n')
+    const y = lines.findIndex((line, i) => i > 0 && /│alpha-bravo-charlie/.test(line))
+    const x = lines[y].indexOf('alpha')
+    note(`output line at row ${y}, column ${x}`)
+    tui.write(press(x, y))
+    await sleep(80)
+    tui.write(drag(x + 5, y))
+    await sleep(80)
+    tui.write(drag(x + 10, y))
+    await sleep(80)
+    tui.write(release(x + 10, y))
+    const toast = await tui.waitFor((s) => s.includes('● copied to clipboard'), 3000)
+    await sleep(200)
+    const copied = pbpaste()
+    note(`clipboard after dragging 11 cells: ${JSON.stringify(copied)}; toast: ${toast}`)
+    return { ok: copied === 'alpha-bravo' && toast, expect: "dragging over 'alpha-bravo' copies it (copy_on_select default) and shows the clipboard toast" }
+  } finally {
+    pbcopy(saved)
+  }
+})
+
+await check('17-5-double-click-word', {}, async (tui, note) => {
+  const saved = pbpaste()
+  try {
+    tui.write('echo see https://example.com/a_b, ok\r')
+    await tui.waitFor((s) => /│see https/.test(s))
+    const lines = (await tui.screen()).split('\n')
+    const y = lines.findIndex((line) => /│see https/.test(line))
+    const x = lines[y].indexOf('example')
+    tui.write(press(x, y) + release(x, y))
+    await sleep(60)
+    tui.write(press(x, y) + release(x, y))
+    await tui.waitFor((s) => s.includes('● copied to clipboard'), 3000)
+    await sleep(200)
+    const copied = pbpaste()
+    note(`clipboard after double-clicking inside the URL: ${JSON.stringify(copied)}`)
+    return { ok: copied === 'https://example.com/a_b', expect: "double-click inside a URL selects the URL without the trailing comma (herdr's word_bounds_at_column) and copies it" }
+  } finally {
+    pbcopy(saved)
+  }
+})
+
+await check('17-5-copy-on-select-off', { config: '[ui]\ncopy_on_select = false\n' }, async (tui, note) => {
+  const saved = pbpaste()
+  try {
+    pbcopy('untouched')
+    tui.write('echo keep-me-here\r')
+    await tui.waitFor((s) => /│keep-me-here/.test(s))
+    const lines = (await tui.screen()).split('\n')
+    const y = lines.findIndex((line) => /│keep-me-here/.test(line))
+    const x = lines[y].indexOf('keep')
+    tui.write(press(x, y))
+    await sleep(60)
+    tui.write(drag(x + 6, y))
+    await sleep(60)
+    tui.write(release(x + 6, y))
+    await sleep(400)
+    const notCopied = pbpaste() === 'untouched'
+    tui.write('\x03')
+    await sleep(500)
+    const copied = pbpaste()
+    note(`not copied on release: ${notCopied}; after Ctrl+C: ${JSON.stringify(copied)}`)
+    return { ok: notCopied && copied === 'keep-me', expect: 'with copy_on_select = false the release copies nothing; Ctrl+C then copies the selection' }
+  } finally {
+    pbcopy(saved)
+  }
+})
+
+await check('17-5-ctrl-click-link', {}, async (tui, note) => {
+  tui.write('echo visit https://example.com/docs now\r')
+  await tui.waitFor((s) => /│visit https/.test(s))
+  const lines = (await tui.screen()).split('\n')
+  const y = lines.findIndex((line) => /│visit https/.test(line))
+  const x = lines[y].indexOf('example')
+  // Ctrl is bit 16 in an SGR report; 35+16 = motion with no button, Ctrl held.
+  tui.write(`\x1b[<51;${x + 1};${y + 1}M`)
+  await sleep(400)
+  const underlined = await tui.underlined(y, lines[y].indexOf('https'), lines[y].indexOf(' now'))
+  tui.write(`\x1b[<16;${x + 1};${y + 1}M\x1b[<16;${x + 1};${y + 1}m`)
+  const opened = await waitForFile(tui.browserLog, 3000)
+  note(`Ctrl+hover underlines the URL cells: ${underlined}; Ctrl+click ran $BROWSER with: ${JSON.stringify(opened)}`)
+  return { ok: underlined && opened === 'https://example.com/docs', expect: 'Ctrl+hover underlines the link; Ctrl+click opens https://example.com/docs ($BROWSER stands in for open/xdg-open)' }
 })
 
 // ---- summary ----------------------------------------------------------------------

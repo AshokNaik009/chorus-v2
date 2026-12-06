@@ -23,7 +23,8 @@ import {
   type PaneEditScrollbackResult,
   type PaneLinkActivateResult,
   type PaneSelectionReadResult,
-  type StateGetResult
+  type StateGetResult,
+  type WireLayoutNode
 } from '@leap-chorus/protocol'
 import {
   applyMotion,
@@ -114,7 +115,17 @@ function paneLines(context: ModelContext, paneId: string): string[] {
 }
 
 export function stateGet(context: ModelContext): StateGetResult {
-  return { state: context.runtime.snapshot() }
+  const state = context.runtime.snapshot()
+  const publicPaneIds: Record<string, string> = {}
+  const walk = (node: WireLayoutNode, workspaceId: string): void => {
+    if (node.type === 'pane') publicPaneIds[node.paneId] = context.runtime.publicIds.pane(workspaceId, node.paneId)
+    else {
+      walk(node.first, workspaceId)
+      walk(node.second, workspaceId)
+    }
+  }
+  for (const tab of state.tabs) walk(tab.layout, tab.workspaceId)
+return { state, publicPaneIds }
 }
 
 // ---------------------------------------------------------------------------
@@ -380,14 +391,41 @@ export function paneCopyMotion(context: ModelContext, params: Params): PaneCopyM
 export function paneCopySearch(context: ModelContext, params: Params): PaneCopySearchResult {
   const paneId = requireString(params, 'paneId')
   const lines = paneLines(context, paneId)
+  const query = requireString(params, 'query')
+  const direction = requireEnum(params, 'direction', ['forward', 'backward'] as const)
+  const cursor = requirePoint(params, 'cursor')
   const previous = optionalRange(params, 'previous')
-  return {
-    match: searchContent(lines, requireString(params, 'query'), {
-      direction: requireEnum(params, 'direction', ['forward', 'backward'] as const),
-      cursor: requirePoint(params, 'cursor'),
-      ...(previous === undefined ? {} : { previous })
+  // herdr's `handle_pane_copy_search`: every match in reading order (smart case), the
+  // first after the cursor (forward) or the last before it (backward), wrapping, and a
+  // window of at most 1024 around it with the exact total.
+  const matches: { start: { row: number; col: number }; end: { row: number; col: number } }[] = []
+  if (query.length > 0) {
+    const caseSensitive = /\p{Lu}/u.test(query)
+    const needle = caseSensitive ? query : query.toLowerCase()
+    lines.forEach((line, row) => {
+      const hay = caseSensitive ? line : line.toLowerCase()
+      for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + needle.length)) {
+        matches.push({ start: { row, col: at }, end: { row, col: at + needle.length } })
+      }
     })
   }
+  const total = matches.length
+  if (total === 0) return { match: null, matches: [], total: 0 }
+  const compare = (a: { row: number; col: number }, b: { row: number; col: number }): number => a.row - b.row || a.col - b.col
+  // herdr's ends are inclusive; ours are exclusive, hence the `- 1`s.
+  const origin = direction === 'forward'
+    ? (previous === undefined ? cursor : { row: previous.end.row, col: previous.end.col - 1 })
+    : (previous?.start ?? cursor)
+  let target = -1
+  matches.forEach((match, index) => {
+    // A first search may land on a match at the cursor itself (herdr's starts strictly after it).
+    if (direction === 'forward' && target === -1 && (previous === undefined ? compare(match.start, origin) >= 0 : compare(match.start, origin) > 0)) target = index
+    if (direction === 'backward' && compare({ row: match.end.row, col: match.end.col - 1 }, origin) < 0) target = index
+  })
+  if (target === -1) target = direction === 'forward' ? 0 : total - 1
+  const retained = Math.min(1024, total)
+  const start = Math.min(Math.max(0, target - Math.floor(retained / 2)), total - retained)
+  return { match: matches[target] ?? null, matches: matches.slice(start, start + retained), total, current: target - start, currentGlobal: target + 1 }
 }
 
 export function layoutSetSplitRatio(context: ModelContext, params: Params): MutationResult {

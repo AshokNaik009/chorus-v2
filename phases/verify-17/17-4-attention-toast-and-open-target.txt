@@ -1,0 +1,71 @@
+PASS 17-4-attention-toast-and-open-target
+expected: a blocked agent in a background tab shows 'claude needs attention'; C-b o focuses w1:p1 and removes the card
+
+--- evidence ---
+{"id":"cli:request","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","number":2,"label":"2","focused":false,"pane_count":1,"agent_status":"unknown"},"root_pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-1488dacbe170","focused":false,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-gCsKvO/home"}}}
+{"id":"cli:pane:list","result":{"type":"pane_list","panes":[{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"s-ba52fe057ba9","focused":true,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-gCsKvO/home"},{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-1488dacbe170","focused":false,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-gCsKvO/home"}]}}
+'claude needs attention' card for a pane in another tab: true
+after C-b o: {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"s-ba52fe057ba9","focused":true,"revision":7,"agent":"claude","agent_status":"done","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-gCsKvO/home","display_agent":"claude"}}}
+--- screen with the card ---
+ spaces                        1  2  +
+▌ 1 × workspace 1             ╭─pane 2───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌       1                     │$                                                                             │
+▌     › 2                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+ agents                       │                                                                              │
+    × workspace 1             │                                                                              │
+      blocked · claude        │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                   ┌──────────────────────────┐
+                              │                                                   │● claude needs attention  │
+                              │                                                   │  workspace 1 · 1 · 1     │
+                             «╰───────────────────────────────────────────────────└──────────────────────────┘
+ leap-chorus  [1]  2  1 pane                                                         Ctrl+B ? · menu for keys
+
+--- screen ---
+ spaces                        1  2  +
+▌ 1 ✓ workspace 1             ╭─pane 1──────────────────────────────────────────────────────────────cla ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+▌       2                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+ agents                       │                                                                              │
+    ✓ workspace 1             │                                                                              │
+      done · claude           │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane  claude: done                                           Ctrl+B ? · menu for keys

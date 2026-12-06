@@ -151,6 +151,8 @@ export type WireSearchDirection = 'forward' | 'backward'
 
 export interface StateGetResult {
   readonly state: SessionStateSnapshot
+  /** herdr's public pane ids (`w1:p2`), keyed by our pane id: what Go To shows and searches. */
+  readonly publicPaneIds?: Readonly<Record<string, string>>
 }
 
 /**
@@ -316,6 +318,12 @@ export interface PaneCopySearchParams {
 }
 export interface PaneCopySearchResult {
   readonly match: WireTextRange | null
+  /** herdr's window: up to 1024 matches around the current one (ends exclusive), the exact total, and `match`'s index in `matches`. */
+  readonly matches?: readonly WireTextRange[]
+  readonly total?: number
+  readonly current?: number
+  /** `match`'s 1-based position among all `total` matches. */
+  readonly currentGlobal?: number
 }
 export interface LayoutSetSplitRatioParams {
   readonly tabId?: string

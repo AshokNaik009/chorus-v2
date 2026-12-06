@@ -671,8 +671,6 @@ export const CJK_IME_AGENT_NAMES = [
 
 const TOAST_HERDR_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
 const TOAST_CLIPBOARD_POSITIONS = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
-const NO_TOAST_SURFACE = 'phase 17: no in-app toast surface yet'
-const NO_MOUSE_SELECTION = 'phase 17: no mouse text selection yet'
 const NO_WORKTREE_DIALOG = 'phase 17: no worktree dialogs yet'
 const HB: Scalar = { kind: 'herdr-binding' }
 
@@ -699,7 +697,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('theme.custom.panel_bg', S, ['themeSelect', 'custom', 'panel_bg']),
   f('theme.custom.sidebar_bg', S, ['themeSelect', 'custom', 'sidebar_bg']),
   f('theme.custom.active_row_bg', S, ['themeSelect', 'custom', 'active_row_bg']),
-  f('theme.custom.selection_bg', S, ['themeSelect', 'custom', 'selection_bg'], { parsed: 'no selection highlight drawn by herdr-ts' }),
+  f('theme.custom.selection_bg', S, ['themeSelect', 'custom', 'selection_bg']),
   f('theme.custom.surface0', S, ['themeSelect', 'custom', 'surface0']),
   f('theme.custom.surface1', S, ['themeSelect', 'custom', 'surface1'], { parsed: 'no herdr-ts surface uses this token' }),
   f('theme.custom.surface_dim', S, ['themeSelect', 'custom', 'surface_dim'], { parsed: 'no herdr-ts surface uses this token' }),
@@ -718,7 +716,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('theme.custom.light.panel_bg', S, ['themeSelect', 'customLight', 'panel_bg']),
   f('theme.custom.light.sidebar_bg', S, ['themeSelect', 'customLight', 'sidebar_bg']),
   f('theme.custom.light.active_row_bg', S, ['themeSelect', 'customLight', 'active_row_bg']),
-  f('theme.custom.light.selection_bg', S, ['themeSelect', 'customLight', 'selection_bg'], { parsed: 'no selection highlight drawn by herdr-ts' }),
+  f('theme.custom.light.selection_bg', S, ['themeSelect', 'customLight', 'selection_bg']),
   f('theme.custom.light.surface0', S, ['themeSelect', 'customLight', 'surface0']),
   f('theme.custom.light.surface1', S, ['themeSelect', 'customLight', 'surface1'], { parsed: 'no herdr-ts surface uses this token' }),
   f('theme.custom.light.surface_dim', S, ['themeSelect', 'customLight', 'surface_dim'], { parsed: 'no herdr-ts surface uses this token' }),
@@ -737,7 +735,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('theme.custom.dark.panel_bg', S, ['themeSelect', 'customDark', 'panel_bg']),
   f('theme.custom.dark.sidebar_bg', S, ['themeSelect', 'customDark', 'sidebar_bg']),
   f('theme.custom.dark.active_row_bg', S, ['themeSelect', 'customDark', 'active_row_bg']),
-  f('theme.custom.dark.selection_bg', S, ['themeSelect', 'customDark', 'selection_bg'], { parsed: 'no selection highlight drawn by herdr-ts' }),
+  f('theme.custom.dark.selection_bg', S, ['themeSelect', 'customDark', 'selection_bg']),
   f('theme.custom.dark.surface0', S, ['themeSelect', 'customDark', 'surface0']),
   f('theme.custom.dark.surface1', S, ['themeSelect', 'customDark', 'surface1'], { parsed: 'no herdr-ts surface uses this token' }),
   f('theme.custom.dark.surface_dim', S, ['themeSelect', 'customDark', 'surface_dim'], { parsed: 'no herdr-ts surface uses this token' }),
@@ -770,7 +768,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('ui.sidebar_collapsed_mode', E(['compact', 'hidden']), ['ui', 'sidebarCollapsedMode']),
   f('ui.mobile_width_threshold', I(0, 65535), ['ui', 'mobileWidthThreshold'], { parsed: 'excluded: mobile layout' }),
   f('ui.mouse_capture', B, ['general', 'mouse'], { aliases: ['general.mouse'] }),
-  f('ui.copy_on_select', B, ['ui', 'copyOnSelect'], { parsed: NO_MOUSE_SELECTION }),
+  f('ui.copy_on_select', B, ['ui', 'copyOnSelect']),
   f('ui.host_cursor', E(['auto', 'native', 'drawn']), ['ui', 'hostCursor']),
   f('ui.right_click_passthrough_modifier', { kind: 'modifier' }, ['ui', 'rightClickPassthroughModifier'], { parsed: 'no pane right-click menu: right-click already reaches pane apps' }),
   f('ui.redraw_on_focus_gained', B, ['ui', 'redrawOnFocusGained']),
@@ -780,7 +778,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('ui.prompt_new_workspace_name', B, ['ui', 'promptNewWorkspaceName']),
   f('ui.pane_borders', { kind: 'flag-enum', values: ['auto', 'always', 'off'], whenTrue: 'auto', whenFalse: 'off' }, ['ui', 'paneBordersMode']),
   f('ui.pane_outer_borders', B, ['ui', 'paneOuterBorders'], { parsed: 'only gates pane_borders = "always" on a lone pane; herdr-ts panes are separate frames with no shared outer edge' }),
-  f('ui.pane_scrollbars', B, ['ui', 'paneScrollbars'], { parsed: 'phase 17: no pane scrollbars yet' }),
+  f('ui.pane_scrollbars', B, ['ui', 'paneScrollbars']),
   f('ui.pane_gaps', B, ['ui', 'paneGaps'], { parsed: 'panes are always separate frames in herdr-ts (no shared dividers)' }),
   f('ui.show_agent_labels_on_pane_borders', B, ['ui', 'showAgentLabelsOnPaneBorders']),
   f('ui.hide_tab_bar_when_single_tab', B, ['ui', 'hideTabBarWhenSingleTab']),
@@ -802,9 +800,9 @@ const FIELDS: readonly FieldSpec[] = [
   f('ui.toast.delivery', E(['off', 'herdr', 'terminal', 'system']), ['toast', 'delivery']),
   f('ui.toast.enabled', B, [], { apply: (config, value) => legacyToastEnabled(config, value) }),
   f('ui.toast.delay_seconds', I(0, 3600), ['toast', 'delaySeconds']),
-  f('ui.toast.herdr.position', E(TOAST_HERDR_POSITIONS), ['toast', 'herdrPosition'], { parsed: NO_TOAST_SURFACE }),
-  f('ui.toast.clipboard.enabled', B, ['toast', 'clipboardEnabled'], { parsed: NO_MOUSE_SELECTION }),
-  f('ui.toast.clipboard.position', E(TOAST_CLIPBOARD_POSITIONS), ['toast', 'clipboardPosition'], { parsed: NO_MOUSE_SELECTION }),
+  f('ui.toast.herdr.position', E(TOAST_HERDR_POSITIONS), ['toast', 'herdrPosition']),
+  f('ui.toast.clipboard.enabled', B, ['toast', 'clipboardEnabled']),
+  f('ui.toast.clipboard.position', E(TOAST_CLIPBOARD_POSITIONS), ['toast', 'clipboardPosition']),
   f('ui.sound.enabled', B, ['sound', 'enabled']),
   f('ui.sound.path', S, ['sound', 'path']),
   f('ui.sound.done_path', S, ['sound', 'donePath'], { aliases: ['sound.done-path'] }),
@@ -878,7 +876,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('keys.rename_workspace', HB, ['keys', 'actions', 'rename_workspace']),
   f('keys.close_workspace', HB, ['keys', 'actions', 'close_workspace']),
   f('keys.workspace_picker', HB, ['keys', 'actions', 'workspace_picker']),
-  f('keys.goto', HB, ['keys', 'actions', 'goto'], { parsed: 'phase 17: no Go To navigator yet' }),
+  f('keys.goto', HB, ['keys', 'actions', 'goto']),
   f('keys.navigate_workspace_up', HB, ['keys', 'actions', 'navigate_workspace_up']),
   f('keys.navigate_workspace_down', HB, ['keys', 'actions', 'navigate_workspace_down']),
   f('keys.navigate_pane_left', HB, ['keys', 'actions', 'navigate_pane_left']),
@@ -906,7 +904,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('keys.rename_pane', HB, ['keys', 'actions', 'rename_pane']),
   f('keys.edit_scrollback', HB, ['keys', 'actions', 'edit_scrollback']),
   f('keys.clear_pane', HB, ['keys', 'actions', 'clear_pane']),
-  f('keys.copy_mode', HB, ['keys', 'actions', 'copy_mode'], { parsed: 'phase 17: no copy mode yet' }),
+  f('keys.copy_mode', HB, ['keys', 'actions', 'copy_mode']),
   f('keys.focus_pane_left', HB, ['keys', 'actions', 'focus_pane_left']),
   f('keys.focus_pane_down', HB, ['keys', 'actions', 'focus_pane_down']),
   f('keys.focus_pane_up', HB, ['keys', 'actions', 'focus_pane_up']),

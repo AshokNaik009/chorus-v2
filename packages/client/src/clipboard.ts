@@ -62,3 +62,63 @@ export function copyToClipboard(write: (data: string) => void, text: string, wha
   write(osc52(text))
   return { sent: true, message: `${what} sent to clipboard (OSC 52 — ignored by some terminals)` }
 }
+
+/**
+ * herdr's `write_osc52_bytes` (`src/selection.rs`): copy mode and mouse selection write
+ * through the platform's own clipboard tool first — `pbcopy` on macOS; `wl-copy` under
+ * Wayland, then `xclip` / `xsel` under X — and fall back to OSC 52 when none works.
+ * Under SSH, a VS Code remote or WSL the local tool would fill the wrong machine's
+ * clipboard (the point the header makes), so herdr goes straight to OSC 52 there, and
+ * so does this. Resolves once the write is dispatched; `via` says which path took it.
+ */
+export async function writeClipboard(
+  write: (data: string) => void,
+  text: string,
+  env: NodeJS.ProcessEnv = process.env
+): Promise<{ readonly ok: boolean; readonly via: 'native' | 'osc52' | 'none' }> {
+  if (text.length === 0) return { ok: false, via: 'none' }
+  const preferOsc52 =
+    env['SSH_CONNECTION'] !== undefined || env['SSH_TTY'] !== undefined || env['VSCODE_IPC_HOOK_CLI'] !== undefined ||
+    env['WSL_DISTRO_NAME'] !== undefined || env['WSL_INTEROP'] !== undefined
+  if (!preferOsc52) {
+    for (const [command, args] of nativeClipboardTools(env)) {
+      if (await pipeTo(command, args, text)) return { ok: true, via: 'native' }
+    }
+  }
+  write(osc52(text))
+  return { ok: true, via: 'osc52' }
+}
+
+function nativeClipboardTools(env: NodeJS.ProcessEnv): readonly (readonly [string, readonly string[]])[] {
+  if (process.platform === 'darwin') return [['pbcopy', []]]
+  const tools: (readonly [string, readonly string[]])[] = []
+  if (env['WAYLAND_DISPLAY'] !== undefined) tools.push(['wl-copy', ['--type', 'text/plain;charset=utf-8']])
+  if (env['DISPLAY'] !== undefined) tools.push(['xclip', ['-selection', 'clipboard', '-in']], ['xsel', ['--clipboard', '--input']])
+  return tools
+}
+
+async function pipeTo(command: string, args: readonly string[], text: string): Promise<boolean> {
+  const { spawn } = await import('node:child_process')
+  return new Promise((resolve) => {
+    let child
+    try {
+      child = spawn(command, [...args], { stdio: ['pipe', 'ignore', 'ignore'] })
+    } catch {
+      resolve(false)
+      return
+    }
+    const timer = setTimeout(() => {
+      child.kill()
+      resolve(false)
+    }, 2000)
+    child.on('error', () => {
+      clearTimeout(timer)
+      resolve(false)
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      resolve(code === 0)
+    })
+    child.stdin?.end(text)
+  })
+}

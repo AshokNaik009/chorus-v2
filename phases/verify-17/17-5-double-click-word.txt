@@ -1,0 +1,37 @@
+PASS 17-5-double-click-word
+expected: double-click inside a URL selects the URL without the trailing comma (herdr's word_bounds_at_column) and copies it
+
+--- evidence ---
+clipboard after double-clicking inside the URL: "https://example.com/a_b"
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$ echo see https://example.com/a_b, ok                                        │
+                              │see https://example.com/a_b, ok                                               │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                          ┌───────────────────────┐                           │
+                              │                          │● copied to clipboard  │                           │
+                             «╰──────────────────────────└───────────────────────┘───────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys

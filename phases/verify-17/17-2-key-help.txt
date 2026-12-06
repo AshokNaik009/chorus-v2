@@ -1,0 +1,70 @@
+PASS 17-2-key-help
+expected: C-b ? shows 'keybinds' with herdr's groups; '/resize' leaves only resize rows; Esc Esc closes
+
+--- evidence ---
+C-b ? opened herdr's key help: true
+/resize filters to the resize rows (and hides 'prefix mode'): true
+Esc, Esc closed it: true
+--- screen while filtered ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± ┌──────────────────────────────────────────────────────────────────────────┐                │
+                 │keybinds                                                       esc back   │                │
+                 │ / resize█                                                                │                │
+                 │                                                                          │                │
+                 │ panes                                                                    │                │
+                 │ prefix+r resize mode                                                     │                │
+                 │ unset    resize pane left                                                │                │
+                 │ unset    resize pane down                                                │                │
+                 │ unset    resize pane up                                                  │                │
+                 │ unset    resize pane right                                               │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │ edit ←→/home/end · kill ^u/^k · yank ^y · scroll ↑↓ · back esc           │                │
+                 └──────────────────────────────────────────────────────────────────────────┘                │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys

@@ -1,0 +1,38 @@
+PASS 17-5-drag-select-copies
+expected: dragging over 'alpha-bravo' copies it (copy_on_select default) and shows the clipboard toast
+
+--- evidence ---
+output line at row 3, column 31
+clipboard after dragging 11 cells: "alpha-bravo"; toast: true
+
+--- screen ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     › 1                     │$ echo alpha-bravo-charlie                                                    │
+                              │alpha-bravo-charlie                                                           │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                          ┌───────────────────────┐                           │
+                              │                          │● copied to clipboard  │                           │
+                             «╰──────────────────────────└───────────────────────┘───────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys

@@ -493,6 +493,7 @@ export interface AgentMethodMap {
   'command.invoke': { params: CommandInvokeParams; result: OkResult }
 }
 
+
 /** herdr's `ClientShellCommand`. */
 export interface ClientShellCommand {
   readonly command_id: string
@@ -657,7 +658,7 @@ export type EventMessage =
    * herdr's `notification.show`, delivered to the attached clients (herdr's client
    * shells): the client shows it and plays `sound` when it is not `none`.
    */
-  | { readonly type: 'event'; readonly event: 'client.notification'; readonly title: string; readonly body: string | null; readonly sound: 'none' | 'done' | 'request' }
+  | { readonly type: 'event'; readonly event: 'client.notification'; readonly title: string; readonly body: string | null; readonly sound: 'none' | 'done' | 'request'; readonly position?: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right' }
   /** herdr's `client.window_title.set` / `.clear`: the outer terminal's title, or null to restore it. */
   | { readonly type: 'event'; readonly event: 'client.window_title'; readonly title: string | null }
 

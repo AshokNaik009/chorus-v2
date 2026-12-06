@@ -1,0 +1,72 @@
+PASS 17-2-goto
+expected: C-b g lists panes under workspaces; '/w2:p1' leaves 1 terminal; Enter focuses it (workspace [2])
+
+--- evidence ---
+before: focused workspace [1]
+C-b g opened Go to: true
+/w2:p1 filtered to one terminal: true
+Enter focused workspace [2]
+{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w2:p1","workspace_id":"w2","tab_id":"w2:t1","terminal_id":"s-49c436bdd57f","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-QqlV21/home"}}}
+--- screen at open ---
+ spaces                        1  +
+▌ ┌─ Go to ────────────────────────────────────────────────────────────────────────────────────────────────┐✕╮
+▌ │ / search agents and terminals                                                               3 terminals│ │
+  │────────────────────────────────────────────────────────────────────────────────────────────────────────│ │
+  │ workspace 1                                                                                            │ │
+  │ ├─ ◆ · terminal · 1                                                             terminal    shell      │ │
+ +│ └─ · terminal · 2                                                               terminal    shell      │ │
+  │ workspace 2                                                                                            │ │
+  │ └─ · workspace 2                                                                terminal    shell      │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │ workspace 1 / 1 / w1:p1                                                                                │ │
+  │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-QqlV21/home                                       │ │
+  │ ↑↓/j/k rows · ←→ workspace · / search · a/b/w/i/d filter · enter open · esc close                      │ │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────┘─╯
+ leap-chorus  [1]  1  2 panes                                                        Ctrl+B ? · menu for keys
+
+--- screen ---
+ spaces                        1  +
+  1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+                              │$                                                                             │
+▌ 2   workspace 2             │                                                                              │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [2]  1  1 pane                                                         Ctrl+B ? · menu for keys

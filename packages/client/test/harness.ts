@@ -87,8 +87,22 @@ export interface HarnessOptions {
  */
 export const PLAIN_UI_CONFIG = '[ui]\nsidebar = false\ntab-bar = false\npane-borders = "plain"\n'
 
-/** Add `preset = "tmux"` to a config's `[keys]` table, creating the table if it has none. */
+/**
+ * Add `preset = "tmux"` to a config's `[keys]` table, creating the table if it has none,
+ * and `pane_scrollbars = false` to `[ui]`: herdr's scrollbar gutter takes a pane's last
+ * column, and these tests measure pane geometry without it.
+ */
 export function withTmuxPreset(source: string): string {
+  return withTmuxKeys(withoutScrollbars(source))
+}
+
+function withoutScrollbars(source: string): string {
+  if (/^\s*pane_scrollbars\s*=/mu.test(source)) return source
+  if (/^\[ui\]\s*$/mu.test(source)) return source.replace(/^\[ui\]\s*$/mu, '[ui]\npane_scrollbars = false')
+  return `${source}\n[ui]\npane_scrollbars = false\n`
+}
+
+function withTmuxKeys(source: string): string {
   if (/^\s*preset\s*=/mu.test(source)) return source
   if (/^\[keys\]\s*$/mu.test(source)) return source.replace(/^\[keys\]\s*$/mu, '[keys]\npreset = "tmux"')
   return `${source}\n[keys]\npreset = "tmux"\n`

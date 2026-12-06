@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 156 | 205 | 76% | 6 | 49 |
-| **All** | **377** | **427** | **88%** | | |
+| Config keys | 166 | 205 | 81% | 6 | 39 |
+| **All** | **387** | **427** | **91%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -298,7 +298,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Theme | `theme.custom.panel_bg` | **done** |  |
 | Theme | `theme.custom.sidebar_bg` | **done** |  |
 | Theme | `theme.custom.active_row_bg` | **done** |  |
-| Theme | `theme.custom.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.selection_bg` | **done** |  |
 | Theme | `theme.custom.surface0` | **done** |  |
 | Theme | `theme.custom.surface1` | parsed | no herdr-ts surface uses this token |
 | Theme | `theme.custom.surface_dim` | parsed | no herdr-ts surface uses this token |
@@ -317,7 +317,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Theme | `theme.custom.light.panel_bg` | **done** |  |
 | Theme | `theme.custom.light.sidebar_bg` | **done** |  |
 | Theme | `theme.custom.light.active_row_bg` | **done** |  |
-| Theme | `theme.custom.light.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.light.selection_bg` | **done** |  |
 | Theme | `theme.custom.light.surface0` | **done** |  |
 | Theme | `theme.custom.light.surface1` | parsed | no herdr-ts surface uses this token |
 | Theme | `theme.custom.light.surface_dim` | parsed | no herdr-ts surface uses this token |
@@ -336,7 +336,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Theme | `theme.custom.dark.panel_bg` | **done** |  |
 | Theme | `theme.custom.dark.sidebar_bg` | **done** |  |
 | Theme | `theme.custom.dark.active_row_bg` | **done** |  |
-| Theme | `theme.custom.dark.selection_bg` | parsed | no selection highlight drawn by herdr-ts |
+| Theme | `theme.custom.dark.selection_bg` | **done** |  |
 | Theme | `theme.custom.dark.surface0` | **done** |  |
 | Theme | `theme.custom.dark.surface1` | parsed | no herdr-ts surface uses this token |
 | Theme | `theme.custom.dark.surface_dim` | parsed | no herdr-ts surface uses this token |
@@ -359,7 +359,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Updates | `update.version_check` | parsed | phase 21: no background version check |
 | Updates | `update.manifest_check` | parsed | phase 18: no remote agent-manifest feed |
 | Keybindings | `keys.prefix` | **done** |  |
-| Keybindings | `keys.help` | **done** | `client.settings` |
+| Keybindings | `keys.help` | **done** | `client.key-help` |
 | Keybindings | `keys.settings` | **done** | `client.settings` |
 | Keybindings | `keys.new_workspace` | **done** | `workspace.create` |
 | Keybindings | `keys.new_worktree` | parsed | phase 17: no worktree dialogs yet |
@@ -368,7 +368,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Keybindings | `keys.rename_workspace` | **done** | `workspace.rename` |
 | Keybindings | `keys.close_workspace` | **done** | `workspace.close` |
 | Keybindings | `keys.workspace_picker` | **done** | `client.workspace-picker` |
-| Keybindings | `keys.goto` | parsed | phase 17: no Go To navigator yet |
+| Keybindings | `keys.goto` | **done** | `client.goto` |
 | Keybindings | `keys.navigate_workspace_up` | **done** | `navigate.workspace-up` |
 | Keybindings | `keys.navigate_workspace_down` | **done** | `navigate.workspace-down` |
 | Keybindings | `keys.navigate_pane_left` | **done** | `pane.focus-left` |
@@ -396,7 +396,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Keybindings | `keys.rename_pane` | **done** | `pane.rename` |
 | Keybindings | `keys.edit_scrollback` | **done** | `pane.edit-scrollback` |
 | Keybindings | `keys.clear_pane` | **done** | `pane.clear` |
-| Keybindings | `keys.copy_mode` | parsed | phase 17: no copy mode yet |
+| Keybindings | `keys.copy_mode` | **done** | `client.copy-mode` |
 | Keybindings | `keys.focus_pane_left` | **done** | `pane.focus-left` |
 | Keybindings | `keys.focus_pane_down` | **done** | `pane.focus-down` |
 | Keybindings | `keys.focus_pane_up` | **done** | `pane.focus-up` |
@@ -428,7 +428,7 @@ load as aliases of the herdr key they match (noted on its row).
 | UI and sidebar | `ui.sidebar_collapsed_mode` | **done** |  |
 | UI and sidebar | `ui.mobile_width_threshold` | excluded | mobile layout (out of target) |
 | UI and sidebar | `ui.mouse_capture` | **done** | alias: `general.mouse` |
-| UI and sidebar | `ui.copy_on_select` | parsed | phase 17: no mouse text selection yet |
+| UI and sidebar | `ui.copy_on_select` | **done** |  |
 | UI and sidebar | `ui.host_cursor` | **done** |  |
 | UI and sidebar | `ui.right_click_passthrough_modifier` | parsed | no pane right-click menu: right-click already reaches pane apps |
 | UI and sidebar | `ui.redraw_on_focus_gained` | **done** |  |
@@ -438,7 +438,7 @@ load as aliases of the herdr key they match (noted on its row).
 | UI and sidebar | `ui.prompt_new_workspace_name` | **done** |  |
 | UI and sidebar | `ui.pane_borders` | **done** |  |
 | UI and sidebar | `ui.pane_outer_borders` | parsed | only gates pane_borders = "always" on a lone pane; herdr-ts panes are separate frames with no shared outer edge |
-| UI and sidebar | `ui.pane_scrollbars` | parsed | phase 17: no pane scrollbars yet |
+| UI and sidebar | `ui.pane_scrollbars` | **done** |  |
 | UI and sidebar | `ui.pane_gaps` | parsed | panes are always separate frames in herdr-ts (no shared dividers) |
 | UI and sidebar | `ui.show_agent_labels_on_pane_borders` | **done** |  |
 | UI and sidebar | `ui.hide_tab_bar_when_single_tab` | **done** |  |
@@ -456,9 +456,9 @@ load as aliases of the herdr key they match (noted on its row).
 | UI and sidebar | `ui.accent` | **done** |  |
 | Notifications | `ui.toast.delivery` | **done** |  |
 | Notifications | `ui.toast.delay_seconds` | **done** |  |
-| Notifications | `ui.toast.herdr.position` | parsed | phase 17: no in-app toast surface yet |
-| Notifications | `ui.toast.clipboard.enabled` | parsed | phase 17: no mouse text selection yet |
-| Notifications | `ui.toast.clipboard.position` | parsed | phase 17: no mouse text selection yet |
+| Notifications | `ui.toast.herdr.position` | **done** |  |
+| Notifications | `ui.toast.clipboard.enabled` | **done** |  |
+| Notifications | `ui.toast.clipboard.position` | **done** |  |
 | Sound | `ui.sound.enabled` | **done** |  |
 | Sound | `ui.sound.path` | **done** |  |
 | Sound | `ui.sound.done_path` | **done** | alias: `sound.done-path` |
