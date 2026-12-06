@@ -153,6 +153,13 @@ export interface StateGetResult {
   readonly state: SessionStateSnapshot
   /** herdr's public pane ids (`w1:p2`), keyed by our pane id: what Go To shows and searches. */
   readonly publicPaneIds?: Readonly<Record<string, string>>
+  /** herdr's public workspace ids (`w1`), keyed by our workspace id. */
+  readonly publicWorkspaceIds?: Readonly<Record<string, string>>
+  /**
+   * herdr's worktree space membership (`Workspace.worktree_space`), keyed by our
+   * workspace id: the sidebar groups a repo's linked checkouts under its parent.
+   */
+  readonly worktrees?: Readonly<Record<string, { readonly key: string; readonly linked: boolean }>>
 }
 
 /**

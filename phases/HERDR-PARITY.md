@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 166 | 205 | 81% | 6 | 39 |
-| **All** | **387** | **427** | **91%** | | |
+| Config keys | 169 | 205 | 82% | 6 | 36 |
+| **All** | **390** | **427** | **91%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -362,9 +362,9 @@ load as aliases of the herdr key they match (noted on its row).
 | Keybindings | `keys.help` | **done** | `client.key-help` |
 | Keybindings | `keys.settings` | **done** | `client.settings` |
 | Keybindings | `keys.new_workspace` | **done** | `workspace.create` |
-| Keybindings | `keys.new_worktree` | parsed | phase 17: no worktree dialogs yet |
-| Keybindings | `keys.open_worktree` | parsed | phase 17: no worktree dialogs yet |
-| Keybindings | `keys.remove_worktree` | parsed | phase 17: no worktree dialogs yet |
+| Keybindings | `keys.new_worktree` | **done** | `client.new-worktree` |
+| Keybindings | `keys.open_worktree` | **done** | `client.open-worktree` |
+| Keybindings | `keys.remove_worktree` | **done** | `client.remove-worktree` |
 | Keybindings | `keys.rename_workspace` | **done** | `workspace.rename` |
 | Keybindings | `keys.close_workspace` | **done** | `workspace.close` |
 | Keybindings | `keys.workspace_picker` | **done** | `client.workspace-picker` |
@@ -503,5 +503,5 @@ load as aliases of the herdr key they match (noted on its row).
 Kept, not counted. Config keys here are not in herdr's config reference (three are herdr's own: two legacy keys it still reads, and `[[keys.command]]`, which its reference documents elsewhere); aliases of herdr keys are
 noted on the herdr key's row instead.
 
-- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `command.manifest`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
+- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `command.manifest`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `herdr.worktree`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
 - Config keys: `general.cwd`, `general.mouse-hover`, `general.scroll-step`, `general.scrollback`, `keys.bindings`, `keys.command`, `keys.direct-bindings`, `keys.preset`, `sidebar.ai-commit`, `sidebar.dock`, `sidebar.follow-pane`, `sidebar.git-footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open-with`, `sidebar.preview`, `sidebar.remember-view`, `sound.agent-blocked`, `sound.agent-done`, `theme.agent-blocked`, `theme.agent-done`, `theme.agent-idle`, `theme.agent-working`, `theme.focus-border`, `theme.idle-border`, `theme.pane-title`, `theme.sidebar-active-bg`, `theme.sidebar-active-fg`, `theme.sidebar-bg`, `theme.sidebar-fg`, `theme.status-bg`, `theme.status-fg`, `theme.tab-active-bg`, `theme.tab-active-fg`, `theme.tab-idle-bg`, `theme.tab-idle-fg`, `ui.agent_panel_scope`, `ui.pane-borders`, `ui.pane-buttons`, `ui.sidebar`, `ui.status-bar`, `ui.tab-bar`, `ui.toast.enabled`

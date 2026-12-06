@@ -517,6 +517,93 @@ await check('17-5-ctrl-click-link', {}, async (tui, note) => {
   return { ok: underlined && opened === 'https://example.com/docs', expect: 'Ctrl+hover underlines the link; Ctrl+click opens https://example.com/docs ($BROWSER stands in for open/xdg-open)' }
 })
 
+// ---- slice 6: worktree dialogs -------------------------------------------------------
+
+await check('17-6-worktree-dialogs', {}, async (tui, note) => {
+  // A fresh daemon whose workspace sits in a real git repo.
+  await tui.stop()
+  const base = mkdtempSync(join(tmpdir(), 'v17wt-'))
+  const repo = join(base, 'demo')
+  mkdirSync(repo)
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'v', GIT_AUTHOR_EMAIL: 'v@example.invalid', GIT_COMMITTER_NAME: 'v', GIT_COMMITTER_EMAIL: 'v@example.invalid' } })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'README'), 'demo\n')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const t = await Tui.start({ home: repo, config: `[worktrees]\ndirectory = "${join(base, 'wt')}"\n` })
+  try {
+    t.prefix('G')
+    const opened = await t.waitFor((s) => s.includes('new worktree') && s.includes('↵ create and open'))
+    const dialog = await t.screen()
+    note(`C-b G opens 'new worktree' with herdr's buttons: ${opened}`)
+    // Replace the generated branch with our own.
+    for (let i = 0; i < 40; i++) t.write('\x7f')
+    for (const c of 'feature/demo') t.write(c)
+    // The preview line is truncated in herdr's 68-column box; git's own list checks the full path below.
+    const preview = await t.waitFor((s) => s.includes('│ feature/demo') && s.includes('v17wt-'))
+    note(`checkout preview follows the branch (…/demo/feature-demo): ${preview}`)
+    const typed = await t.screen()
+    t.write('\r')
+    const created = await t.waitFor((s) => !s.includes('new worktree'), 10000)
+    await sleep(800)
+    const worktrees = git('worktree', 'list')
+    note(`git worktree list:\n${worktrees}`)
+    const current = t.herdr('workspace', 'list')
+    const linked = current.includes('"is_linked_worktree":true') && current.includes('feature-demo')
+    note(`a linked worktree workspace exists: ${linked}`)
+    const after = await t.screen()
+    note(`--- the dialog ---\n${dialog}\n--- after typing the branch ---\n${typed}\n--- after creating ---\n${after}`)
+    return { ok: opened && preview && created && worktrees.includes(`${join(base, 'wt')}/demo/feature-demo`.replace(/^\/var\//u, '/private/var/')) && linked, expect: "C-b G shows herdr's new-worktree dialog; Enter creates feature/demo as a linked worktree workspace" }
+  } finally {
+    await t.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+await check('17-6-worktree-remove', {}, async (tui, note) => {
+  await tui.stop()
+  const base = mkdtempSync(join(tmpdir(), 'v17wr-'))
+  const repo = join(base, 'demo')
+  mkdirSync(repo)
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'v', GIT_AUTHOR_EMAIL: 'v@example.invalid', GIT_COMMITTER_NAME: 'v', GIT_COMMITTER_EMAIL: 'v@example.invalid' } })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'README'), 'demo\n')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const t = await Tui.start({ home: repo, config: `[worktrees]\ndirectory = "${join(base, 'wt')}"\n[keys]\nremove_worktree = "prefix+shift+x"\nopen_worktree = "prefix+shift+o"\n` })
+  try {
+    note(t.herdr('worktree', 'create', '--workspace', 'w1', '--branch', 'feat/x', '--no-focus').slice(0, 200))
+    await sleep(500)
+    t.prefix('O')
+    const openDialog = await t.waitFor((s) => s.includes('open worktree') && s.includes('2 checkouts'))
+    const openScreen = await t.screen()
+    note(`C-b O (open_worktree) lists both checkouts: ${openDialog}`)
+    t.write('\x1b')
+    await sleep(300)
+    const list = JSON.parse(t.herdr('workspace', 'list')).result.workspaces
+    const child = list.find((w) => w.worktree?.is_linked_worktree)
+    note(`linked workspace: ${child?.workspace_id}`)
+    const grouped = (await t.screen()).match(/[├└]─/u) !== null
+    note(`sidebar draws the checkout under its parent (├─/└─): ${grouped}`)
+    t.herdr('workspace', 'focus', child.workspace_id)
+    await sleep(400)
+    t.prefix('X')
+    const removeDialog = await t.waitFor((s) => s.includes('delete worktree checkout?') && s.includes('↵ remove'))
+    const removeScreen = await t.screen()
+    note(`C-b X (remove_worktree) shows herdr's confirm: ${removeDialog}`)
+    t.write('\r')
+    await t.waitFor((s) => !s.includes('delete worktree checkout?'), 10000)
+    await sleep(500)
+    const gone = !git('worktree', 'list').includes('feat-x')
+    note(`checkout removed from git: ${gone}`)
+    note(`--- open dialog ---\n${openScreen}\n--- remove dialog ---\n${removeScreen}`)
+    return { ok: openDialog && grouped && removeDialog && gone, expect: 'open_worktree lists the checkouts; the sidebar groups the checkout under its repo; remove_worktree confirms and removes it' }
+  } finally {
+    await t.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
 // ---- summary ----------------------------------------------------------------------
 const failed = results.filter((result) => !result.ok)
 process.stdout.write(`\n${results.length - failed.length}/${results.length} passed; captures in ${OUT}\n`)

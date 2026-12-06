@@ -128,6 +128,8 @@ import { drawerCommand, drawerMenu } from './drawers.js'
 import { editorArgs, explainNoEditor, resolveExternalEditor, type ExternalEditor } from './editor.js'
 import { copyToClipboard, writeClipboard } from './clipboard.js'
 import { offsetFromThumbTop, renderPaneScrollbar, reservesGutter, scrollbarThumb, wordBoundsAt, type ScrollMetrics } from './pane-scrollbar.js'
+import { WorktreeCreateDialog, WorktreeOpenDialog, WorktreeRemoveDialog, type AnyWorktreeDialog, type WorktreeOutcome } from './worktree-dialogs.js'
+import type { HerdrWorktreeParams, HerdrWorktreeResult } from '@leap-chorus/protocol'
 import { CLIPBOARD_TOAST_MS, NotificationToasts, renderClipboardToast, renderNotificationCard } from './toasts.js'
 import { CopyMode, type CopyHost, type CopyMetrics } from './copy-mode.js'
 import { KeyHelp, keyHelpGroups } from './key-help.js'
@@ -385,6 +387,14 @@ export class TuiApp {
   private keyHelp: KeyHelp | null = null
   /** herdr's public pane ids (`w1:p2`) by our pane id, from `state.get`. */
   private publicPaneIds: Readonly<Record<string, string>> = {}
+  /** herdr's public workspace ids (`w1`), keyed by ours: what herdr's worktree API takes. */
+  private publicWorkspaceIds: Readonly<Record<string, string>> = {}
+  /** herdr's worktree membership per workspace: the sidebar's groups. */
+  private worktreeGroups: Readonly<Record<string, { readonly key: string; readonly linked: boolean }>> = {}
+  /** Worktree groups collapsed in the sidebar (herdr's `collapsed_groups`). */
+  private readonly collapsedGroups = new Set<string>()
+  /** herdr's worktree dialogs (new / open / remove), or null. */
+  private worktreeDialog: AnyWorktreeDialog | null = null
   /**
    * herdr's mouse text selection: absolute rows (0 = oldest history row), so it stays
    * on the text when the pane scrolls. `dragged` separates a drag from a plain click.
@@ -615,8 +625,10 @@ export class TuiApp {
       try {
         for (;;) {
           this.refreshPending = false
-          const { state, publicPaneIds } = await this.options.client.call('state.get', {})
+          const { state, publicPaneIds, publicWorkspaceIds, worktrees } = await this.options.client.call('state.get', {})
           if (publicPaneIds !== undefined) this.publicPaneIds = publicPaneIds
+          if (publicWorkspaceIds !== undefined) this.publicWorkspaceIds = publicWorkspaceIds
+          if (worktrees !== undefined) this.worktreeGroups = worktrees
           this.adoptState(state)
           if (!this.refreshPending) return
         }
@@ -1221,6 +1233,11 @@ export class TuiApp {
       await this.applyDiffOutcome(this.diff.handleKey(key.name, key.char, diffArea(this.cols, this.rows)))
       return
     }
+    if (this.worktreeDialog !== null) {
+      await this.applyWorktreeOutcome(this.worktreeDialog.handleKey(key.name, this.modalChar(key), (key.modifiers & 4) !== 0))
+      this.requestRender()
+      return
+    }
     if (this.goto !== null) {
       await this.applyGotoOutcome(this.goto.handleKey(key.name, this.modalChar(key), (key.modifiers & 4) !== 0))
       return
@@ -1699,6 +1716,13 @@ export class TuiApp {
       }
       if (mouse.kind !== 'down') return
       await this.applyDiffOutcome(this.diff.handleClick(mouse.column, mouse.row, area))
+      return
+    }
+    if (this.worktreeDialog !== null) {
+      if (mouse.kind === 'down') {
+        await this.applyWorktreeOutcome(this.worktreeDialog.handleClick(mouse.column, mouse.row))
+        this.requestRender()
+      }
       return
     }
     if (this.goto !== null) {
@@ -2520,6 +2544,115 @@ export class TuiApp {
     const timer = setTimeout(send, delay * 1000)
     timer.unref()
     this.pendingNotifications.set(pane.paneId, timer)
+  }
+
+  /** herdr's worktree API, through the daemon (`herdr.worktree`). */
+  private async herdrWorktree(method: HerdrWorktreeParams['method'], params: Record<string, unknown>): Promise<HerdrWorktreeResult> {
+    try {
+      return await this.options.client.call('herdr.worktree', { method, params })
+    } catch (error) {
+      return { ok: false, error: { code: 'request_failed', message: messageOf(error) } }
+    }
+  }
+
+  /** herdr's `begin_worktree_action_for`: guard, then `worktree.list`, then the dialog. */
+  private async beginWorktreeAction(kind: 'new' | 'open' | 'remove', workspaceId: string | null): Promise<void> {
+    if (workspaceId === null) return
+    const linked = this.worktreeGroups[workspaceId]?.linked === true
+    if (kind !== 'remove' && linked) {
+      this.setStatus('New and open worktree actions start from the repo parent workspace.')
+      return
+    }
+    if (kind === 'remove' && !linked) {
+      this.setStatus('This workspace is not a Herdr-managed worktree checkout.')
+      return
+    }
+    const publicId = this.publicWorkspaceIds[workspaceId] ?? workspaceId
+    const answer = await this.herdrWorktree('worktree.list', { workspace_id: publicId })
+    if (!answer.ok) {
+      this.setStatus(answer.error.message)
+      return
+    }
+    const result = answer.result as { source?: { repo_name?: string }; worktrees?: ReadonlyArray<Record<string, unknown>> }
+    const worktrees = result.worktrees ?? []
+    if (kind === 'new') {
+      this.worktreeDialog = new WorktreeCreateDialog(publicId, result.source?.repo_name ?? 'repo', answer.worktreeDirectory)
+    } else if (kind === 'open') {
+      const entries = worktrees
+        .filter((entry) => entry['is_bare'] !== true && entry['is_prunable'] !== true)
+        .map((entry) => ({
+          path: String(entry['path']),
+          branch: typeof entry['branch'] === 'string' ? entry['branch'] : null,
+          isLinked: entry['is_linked_worktree'] === true,
+          isDetached: entry['is_detached'] === true,
+          openWorkspaceId: typeof entry['open_workspace_id'] === 'string' ? entry['open_workspace_id'] : null,
+          label: typeof entry['branch'] === 'string' ? entry['branch'] : String(entry['label'] ?? '')
+        }))
+      if (entries.length === 0) {
+        this.setStatus('No Git worktrees found for this repo.')
+        return
+      }
+      this.worktreeDialog = new WorktreeOpenDialog(publicId, entries)
+    } else {
+      const entry = worktrees.find((candidate) => candidate['open_workspace_id'] === publicId)
+      if (entry === undefined) {
+        this.setStatus('This workspace is not a Herdr-managed worktree checkout.')
+        return
+      }
+      this.worktreeDialog = new WorktreeRemoveDialog(publicId, String(entry['path']))
+    }
+    this.requestRender()
+  }
+
+  /** herdr's `handle_worktree_endpoint_result`. */
+  private async applyWorktreeOutcome(outcome: WorktreeOutcome): Promise<void> {
+    const dialog = this.worktreeDialog
+    if (dialog === null) return
+    switch (outcome.kind) {
+      case 'none':
+        return
+      case 'close':
+        this.worktreeDialog = null
+        return
+      case 'create': {
+        this.requestRender()
+        const answer = await this.herdrWorktree('worktree.create', { workspace_id: outcome.workspaceId, branch: outcome.branch, base: 'HEAD', focus: false })
+        if (!answer.ok) {
+          dialog.failed(answer.error.message)
+          return
+        }
+        if (this.worktreeDialog === dialog) this.worktreeDialog = null
+        const tab = (answer.result as { tab?: { tab_id?: string } }).tab?.tab_id
+        if (tab !== undefined) await this.herdrWorktree('tab.focus', { tab_id: tab })
+        await this.refreshState()
+        return
+      }
+      case 'open': {
+        this.requestRender()
+        const answer = await this.herdrWorktree('worktree.open', { workspace_id: outcome.workspaceId, path: outcome.path, focus: true })
+        if (!answer.ok) {
+          dialog.failed(answer.error.message)
+          return
+        }
+        if (this.worktreeDialog === dialog) this.worktreeDialog = null
+        await this.refreshState()
+        return
+      }
+      case 'remove': {
+        this.requestRender()
+        const answer = await this.herdrWorktree('worktree.remove', { workspace_id: outcome.workspaceId, force: outcome.force })
+        if (!answer.ok) {
+          const lower = answer.error.message.toLowerCase()
+          const notWorkingTree = lower.includes('is not a working tree') || lower.includes('is not a worktree')
+          if (!outcome.force && dialog instanceof WorktreeRemoveDialog && (answer.error.code === 'dirty_worktree_requires_force' || (answer.error.code === 'worktree_remove_failed' && notWorkingTree))) dialog.needsForce()
+          else dialog.failed(answer.error.message)
+          return
+        }
+        if (this.worktreeDialog === dialog) this.worktreeDialog = null
+        await this.refreshState()
+        return
+      }
+    }
   }
 
   /** herdr's `focus_visible_notification`: drop the visible card, promote the next, focus its pane. */
@@ -3845,6 +3978,13 @@ export class TuiApp {
     if (inSidebar) {
       // Checked before the row itself: the `x` sits on the row, and falling through
       // would focus the workspace instead of closing it.
+      const toggle = this.hits.groupToggles.find((entry) => mouse.row === entry.y && mouse.column === entry.x)
+      if (toggle !== undefined) {
+        if (this.collapsedGroups.has(toggle.key)) this.collapsedGroups.delete(toggle.key)
+        else this.collapsedGroups.add(toggle.key)
+        this.requestRender()
+        return true
+      }
       const close = this.hits.workspaceCloseSpans.find(
         (entry) => mouse.row === entry.y && mouse.column >= entry.x && mouse.column < entry.end
       )
@@ -4154,6 +4294,11 @@ export class TuiApp {
         this.requestRender()
         return
       }
+      case 'client.new-worktree':
+      case 'client.open-worktree':
+      case 'client.remove-worktree':
+        await this.beginWorktreeAction(command === 'client.new-worktree' ? 'new' : command === 'client.open-worktree' ? 'open' : 'remove', this.state.activeWorkspaceId)
+        return
       case 'client.goto':
         this.goto = new GotoNavigator(this.state, this.repoSummaries, this.publicPaneIds)
         this.requestRender()
@@ -4527,7 +4672,9 @@ export class TuiApp {
             dockRight: this.dockRight(),
             summaries: this.repoSummaries,
             agentSort: this.config.ui.agentPanelSort,
-            navigateCursor: this.mode === 'navigate' ? this.navigateCursor : null
+            navigateCursor: this.mode === 'navigate' ? this.navigateCursor : null,
+            worktreeGroups: this.worktreeGroups,
+            collapsedGroups: this.collapsedGroups
           })
         }
       }
@@ -4581,6 +4728,10 @@ export class TuiApp {
         this.goto.render(this.back, this.cols, this.rows, this.palette)
       }
       if (this.keyHelp !== null) this.keyHelp.render(this.back, this.cols, this.rows, this.palette)
+      if (this.worktreeDialog !== null) {
+        const at = this.worktreeDialog.render(this.back, this.cols, this.rows, this.palette)
+        cursor = at === null ? null : { ...at, visible: true }
+      }
       if (this.prompt !== null) {
         const area = promptArea(this.cols, this.rows)
         renderBlock(this.back, area, {

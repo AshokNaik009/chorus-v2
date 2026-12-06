@@ -491,8 +491,20 @@ export interface AgentMethodMap {
   'command.manifest': { params: Record<string, never>; result: CommandManifestResult }
   /** herdr's `command.invoke`, in herdr's params (`command_id`, optional `pane_id` …). */
   'command.invoke': { params: CommandInvokeParams; result: OkResult }
+  /** herdr's `worktree.*` methods in herdr's params, for the worktree dialogs (phase 17). */
+  'herdr.worktree': { params: HerdrWorktreeParams; result: HerdrWorktreeResult }
 }
 
+export interface HerdrWorktreeParams {
+  readonly method: 'worktree.list' | 'worktree.create' | 'worktree.open' | 'worktree.remove' | 'tab.focus'
+  /** herdr's own params (`workspace_id` is the public `w1` form). */
+  readonly params: Readonly<Record<string, unknown>>
+}
+
+/** herdr's answer, or its error with herdr's code (`dirty_worktree_requires_force` …). */
+export type HerdrWorktreeResult =
+  | { readonly ok: true; readonly result: Readonly<Record<string, unknown>>; readonly worktreeDirectory: string }
+  | { readonly ok: false; readonly error: { readonly code: string; readonly message: string } }
 
 /** herdr's `ClientShellCommand`. */
 export interface ClientShellCommand {
@@ -557,7 +569,8 @@ export const AGENT_METHODS = [
   'plugin.action.invoke',
   'pane.clear',
   'command.manifest',
-  'command.invoke'
+  'command.invoke',
+  'herdr.worktree'
 ] as const satisfies readonly (keyof AgentMethodMap)[]
 
 /** The 28 PHASE-4 methods, as a value, so a test can assert none is missing. */

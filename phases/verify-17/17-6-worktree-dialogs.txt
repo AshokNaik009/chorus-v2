@@ -1,0 +1,135 @@
+PASS 17-6-worktree-dialogs
+expected: C-b G shows herdr's new-worktree dialog; Enter creates feature/demo as a linked worktree workspace
+
+--- evidence ---
+C-b G opens 'new worktree' with herdr's buttons: true
+checkout preview follows the branch (…/demo/feature-demo): true
+git worktree list:
+/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-PuALpY/demo                 a0c98e6 [main]
+/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-PuALpY/wt/demo/feature-demo a0c98e6 [feature/demo]
+a linked worktree workspace exists: true
+--- the dialog ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     main                    │$                                                                             │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                     ┌──────────────────────────────────────────────────────────────────┐                    │
+                     │new worktree                                                      │                    │
+                     │                                                                  │                    │
+                     │ branch                                                           │                    │
+                     │ worktree/brave-meadow-9f68                                       │                    │
+                     │                                                                  │                    │
+                     │ checkout                                                         │                    │
+                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-PuALpY/wt…│                    │
+                     │                                                                  │                    │
+                     │                                                                  │                    │
+                     │                 ↵ create and open     esc cancel                 │                    │
+                     └──────────────────────────────────────────────────────────────────┘                    │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+--- after typing the branch ---
+ spaces                        1  +
+▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+▌     main                    │$                                                                             │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                     ┌──────────────────────────────────────────────────────────────────┐                    │
+                     │new worktree                                                      │                    │
+                     │                                                                  │                    │
+                     │ branch                                                           │                    │
+                     │ feature/demo                                                     │                    │
+                     │                                                                  │                    │
+                     │ checkout                                                         │                    │
+                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-PuALpY/wt…│                    │
+                     │                                                                  │                    │
+                     │                                                                  │                    │
+                     │                 ↵ create and open     esc cancel                 │                    │
+                     └──────────────────────────────────────────────────────────────────┘                    │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+--- after creating ---
+ spaces                        1  +
+  1   workspace 1            ▾╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+      main                    │$                                                                             │
+▌└─   workspace 2             │                                                                              │
+▌     feature/demo            │                                                                              │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [2]  1  1 pane                                                         Ctrl+B ? · menu for keys
+
+--- screen ---
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

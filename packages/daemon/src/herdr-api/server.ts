@@ -162,6 +162,21 @@ export class HerdrApiServer {
     return handler(this.context, params, `internal:${method}`)
   }
 
+  /** One herdr method in-process, answering herdr's error shape instead of throwing. */
+  async callResult(method: string, params: Record<string, unknown>): Promise<{ ok: true; result: unknown } | { ok: false; error: { code: string; message: string } }> {
+    try {
+      return { ok: true, result: await this.call(method, params) }
+    } catch (error) {
+      return { ok: false, error: herdrError(error) }
+    }
+  }
+
+  /** herdr's `Workspace.worktree_space`, for the native `state.get`. */
+  worktreeOf(workspaceId: string): { key: string; linked: boolean } | null {
+    const membership = this.agents.worktreeOf(workspaceId)
+    return membership === null ? null : { key: membership.repo_key, linked: membership.is_linked_worktree }
+  }
+
   private reply(socket: Socket, response: unknown): void {
     if (!socket.destroyed) socket.write(encodeFrame(response))
   }

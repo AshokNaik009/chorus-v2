@@ -80,6 +80,8 @@ const COPY_MOTIONS = [
 export interface ModelContext {
   readonly runtime: SessionRuntime
   readonly sessions: SessionManager
+  /** herdr's worktree membership of a workspace, when the herdr front door is up. */
+  readonly worktreeOf?: (workspaceId: string) => { readonly key: string; readonly linked: boolean } | null
 }
 
 /**
@@ -125,7 +127,14 @@ export function stateGet(context: ModelContext): StateGetResult {
     }
   }
   for (const tab of state.tabs) walk(tab.layout, tab.workspaceId)
-return { state, publicPaneIds }
+  const publicWorkspaceIds: Record<string, string> = {}
+  const worktrees: Record<string, { key: string; linked: boolean }> = {}
+  for (const workspace of state.workspaces) {
+    publicWorkspaceIds[workspace.workspaceId] = context.runtime.publicIds.workspace(workspace.workspaceId)
+    const membership = context.worktreeOf?.(workspace.workspaceId) ?? null
+    if (membership !== null) worktrees[workspace.workspaceId] = { key: membership.key, linked: membership.linked }
+  }
+  return { state, publicPaneIds, publicWorkspaceIds, worktrees }
 }
 
 // ---------------------------------------------------------------------------

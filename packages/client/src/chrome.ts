@@ -112,6 +112,8 @@ export interface HitRegions {
     readonly y: number
     readonly workspaceId: string
   }>
+  /** herdr's `▾`/`▸` on a repo row with linked worktree checkouts: collapses the group. */
+  readonly groupToggles: Array<{ readonly x: number; readonly y: number; readonly key: string }>
   /** The tab bar's "new tab" button, or null when the bar is hidden. */
   newTabSpan: { readonly x: number; readonly end: number } | null
   /** Buttons drawn on a pane's top border. */
@@ -141,6 +143,7 @@ export function emptyHitRegions(): HitRegions {
     dirtySpans: [],
     agentChangeSpans: [],
     workspaceCloseSpans: [],
+    groupToggles: [],
     newTabSpan: null,
     paneButtons: []
   }
@@ -362,6 +365,10 @@ export interface SidebarOptions {
   readonly summaries?: ReadonlyMap<string, GitRepoSummary>
   /** Navigate mode's cursor (herdr's workspace picker): drawn on `selection_bg`. */
   readonly navigateCursor?: string | null
+  /** herdr's worktree membership per workspace; a repo's linked checkouts group under it. */
+  readonly worktreeGroups?: Readonly<Record<string, { readonly key: string; readonly linked: boolean }>>
+  /** Group keys the user collapsed with `▸`. */
+  readonly collapsedGroups?: ReadonlySet<string>
 }
 
 /** Everything the row drawers need, gathered once so none of them takes nine arguments. */
@@ -451,11 +458,13 @@ export function renderSidebar(
 
   let y = sectionHeader(strip, area.y, 'spaces')
   let first = true
-  for (const workspace of workspaces) {
+  const collapsed = options.collapsedGroups ?? new Set<string>()
+  for (const entry of worktreeEntries(workspaces, options.worktreeGroups ?? {}, collapsed, state.activeWorkspaceId)) {
     if (y >= strip.limit) break
-    if (!first) y = blankRow(strip, y, palette.card)
+    // herdr: a child checkout follows its parent with no gap.
+    if (!first && !entry.indented) y = blankRow(strip, y, palette.card)
     first = false
-    y = workspaceEntry(strip, state, workspace, y, summaries, hoverEnabled)
+    y = workspaceEntry(strip, state, entry.workspace, y, summaries, hoverEnabled, entry)
   }
   // The action row is an entry in the rhythm like any other, so it takes a blank above
   // it — including when the list above it is empty and that blank is the card's floor.
@@ -519,13 +528,67 @@ function blankRow(strip: Strip, y: number, base: Style): number {
  * active entry carries the selection bar, so a four-row entry still reads as one thing
  * rather than as four neighbours.
  */
+export interface WorktreeEntry {
+  readonly workspace: WorkspaceRecord
+  readonly indented: boolean
+  readonly lastChild: boolean
+  /** On a repo row whose group has children: herdr's `▾` / `▸`. */
+  readonly toggle: { readonly key: string; readonly collapsed: boolean } | null
+}
+
+/**
+ * herdr's `workspace_entries`: a repo that has both its own workspace and linked
+ * checkouts is drawn as a group, parent first and children indented under it; a
+ * collapsed group keeps only the focused child.
+ */
+export function worktreeEntries(
+  workspaces: readonly WorkspaceRecord[],
+  groups: Readonly<Record<string, { readonly key: string; readonly linked: boolean }>>,
+  collapsed: ReadonlySet<string>,
+  activeWorkspaceId: string | null
+): WorktreeEntry[] {
+  const members = new Map<string, WorkspaceRecord[]>()
+  for (const workspace of workspaces) {
+    const group = groups[workspace.workspaceId]
+    if (group === undefined) continue
+    members.set(group.key, [...(members.get(group.key) ?? []), workspace])
+  }
+  const grouped = new Set<string>()
+  for (const [key, list] of members) {
+    const linked = list.some((w) => groups[w.workspaceId]?.linked === true)
+    const parent = list.some((w) => groups[w.workspaceId]?.linked === false)
+    if (linked && parent) grouped.add(key)
+  }
+  const emitted = new Set<string>()
+  const entries: WorktreeEntry[] = []
+  for (const workspace of workspaces) {
+    const group = groups[workspace.workspaceId]
+    if (group === undefined || !grouped.has(group.key)) {
+      entries.push({ workspace, indented: false, lastChild: false, toggle: null })
+      continue
+    }
+    if (emitted.has(group.key)) continue
+    emitted.add(group.key)
+    const list = members.get(group.key) ?? []
+    const isCollapsed = collapsed.has(group.key)
+    for (const parent of list.filter((w) => groups[w.workspaceId]?.linked === false)) {
+      entries.push({ workspace: parent, indented: false, lastChild: false, toggle: { key: group.key, collapsed: isCollapsed } })
+    }
+    const children = list.filter((w) => groups[w.workspaceId]?.linked === true)
+    const shown = isCollapsed ? children.filter((w) => w.workspaceId === activeWorkspaceId) : children
+    shown.forEach((child, index) => entries.push({ workspace: child, indented: true, lastChild: index === shown.length - 1, toggle: null }))
+  }
+  return entries
+}
+
 function workspaceEntry(
   strip: Strip,
   state: SessionStateSnapshot,
   workspace: WorkspaceRecord,
   startY: number,
   summaries: ReadonlyMap<string, GitRepoSummary>,
-  hoverEnabled: boolean
+  hoverEnabled: boolean,
+  tree: WorktreeEntry | null = null
 ): number {
   const { palette, hits } = strip
   let y = startY
@@ -545,7 +608,14 @@ function workspaceEntry(
   const base = hovered(cursorHere ? { ...palette.card, bg: palette.selection.bg } : palette.card, y === strip.hoverRow)
   paintRow(strip, y, base)
   markRow(y, base)
-  put(strip, INDEX_X, y, truncate(String(workspace.number), INDEX_WIDTH).padStart(INDEX_WIDTH, ' '), weight(base, ATTR_DIM))
+  // herdr's tree: a linked checkout is drawn `├─` / `└─` under its repo, not numbered.
+  if (tree?.indented === true) put(strip, INDEX_X, y, tree.lastChild ? '└─' : '├─', weight(base, ATTR_DIM))
+  else put(strip, INDEX_X, y, truncate(String(workspace.number), INDEX_WIDTH).padStart(INDEX_WIDTH, ' '), weight(base, ATTR_DIM))
+  if (tree?.toggle != null) {
+    const toggleX = strip.area.x + strip.width - 1
+    strip.buffer.writeString(toggleX, y, tree.toggle.collapsed ? '▸' : '▾', { ...base, fg: palette.focusBorder.fg }, toggleX + 1)
+    strip.hits.groupToggles.push({ x: toggleX, y, key: tree.toggle.key })
+  }
 
   // The dot leads the name, in the workspace's own hue. Its *shape* is the state; the
   // colour is whose state it is. A blocked workspace is also the top row of the agents

@@ -771,6 +771,15 @@ export class DaemonServer {
         return { ok: true }
       }
 
+      case 'herdr.worktree': {
+        if (this.herdrApi === null) throw new RequestError(ErrorCodes.unknownMethod, 'herdr.worktree needs the herdr socket')
+        const method = requireString(params, 'method')
+        if (!['worktree.list', 'worktree.create', 'worktree.open', 'worktree.remove', 'tab.focus'].includes(method)) throw new RequestError(ErrorCodes.badRequest, `not a worktree method: ${method}`)
+        const inner = (params as { params?: unknown }).params
+        const answer = await this.herdrApi.callResult(method, typeof inner === 'object' && inner !== null ? (inner as Record<string, unknown>) : {})
+        return answer.ok ? { ok: true, result: answer.result as Record<string, unknown>, worktreeDirectory: this.worktreeDirectory() } : answer
+      }
+
       default:
         throw new RequestError(ErrorCodes.unknownMethod, `Unknown method: ${String(request.method)}`)
     }
@@ -778,7 +787,7 @@ export class DaemonServer {
 
   /** @internal Shared with the herdr front door, which serves the same model. */
   modelContext(): model.ModelContext {
-    return { runtime: this.runtime, sessions: this.sessions }
+    return { runtime: this.runtime, sessions: this.sessions, worktreeOf: (workspaceId) => this.herdrApi?.worktreeOf(workspaceId) ?? null }
   }
 
   private worktreeContext(): worktrees.WorktreeContext {

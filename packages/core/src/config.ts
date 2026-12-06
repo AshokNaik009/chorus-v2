@@ -671,7 +671,6 @@ export const CJK_IME_AGENT_NAMES = [
 
 const TOAST_HERDR_POSITIONS = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
 const TOAST_CLIPBOARD_POSITIONS = ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
-const NO_WORKTREE_DIALOG = 'phase 17: no worktree dialogs yet'
 const HB: Scalar = { kind: 'herdr-binding' }
 
 /**
@@ -870,9 +869,9 @@ const FIELDS: readonly FieldSpec[] = [
   f('keys.help', HB, ['keys', 'actions', 'help']),
   f('keys.settings', HB, ['keys', 'actions', 'settings']),
   f('keys.new_workspace', HB, ['keys', 'actions', 'new_workspace']),
-  f('keys.new_worktree', HB, ['keys', 'actions', 'new_worktree'], { parsed: NO_WORKTREE_DIALOG }),
-  f('keys.open_worktree', HB, ['keys', 'actions', 'open_worktree'], { parsed: NO_WORKTREE_DIALOG }),
-  f('keys.remove_worktree', HB, ['keys', 'actions', 'remove_worktree'], { parsed: NO_WORKTREE_DIALOG }),
+  f('keys.new_worktree', HB, ['keys', 'actions', 'new_worktree']),
+  f('keys.open_worktree', HB, ['keys', 'actions', 'open_worktree']),
+  f('keys.remove_worktree', HB, ['keys', 'actions', 'remove_worktree']),
   f('keys.rename_workspace', HB, ['keys', 'actions', 'rename_workspace']),
   f('keys.close_workspace', HB, ['keys', 'actions', 'close_workspace']),
   f('keys.workspace_picker', HB, ['keys', 'actions', 'workspace_picker']),

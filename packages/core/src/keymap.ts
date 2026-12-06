@@ -43,7 +43,6 @@ export interface HerdrKeyAction {
   readonly pending?: string
 }
 
-const PHASE_17 = 'phase 17'
 
 /**
  * herdr's `keys.*` actions in herdr's registration order (`validated_keybinds`): the
@@ -59,9 +58,9 @@ export const HERDR_KEY_ACTIONS: Readonly<Record<string, HerdrKeyAction>> = {
   help: { defaults: ['prefix+?'], command: 'client.key-help' },
   settings: { defaults: ['prefix+s'], command: 'client.settings' },
   new_workspace: { defaults: ['prefix+shift+n'], command: 'workspace.create' },
-  new_worktree: { defaults: ['prefix+shift+g'], command: null, pending: `the new-worktree dialog (${PHASE_17})` },
-  open_worktree: { defaults: [], command: null, pending: `the open-worktree dialog (${PHASE_17})` },
-  remove_worktree: { defaults: [], command: null, pending: `the remove-worktree dialog (${PHASE_17})` },
+  new_worktree: { defaults: ['prefix+shift+g'], command: 'client.new-worktree' },
+  open_worktree: { defaults: [], command: 'client.open-worktree' },
+  remove_worktree: { defaults: [], command: 'client.remove-worktree' },
   rename_workspace: { defaults: ['prefix+shift+w'], command: 'workspace.rename' },
   close_workspace: { defaults: ['prefix+shift+d'], command: 'workspace.close' },
   workspace_picker: { defaults: ['prefix+w'], command: 'client.workspace-picker' },
