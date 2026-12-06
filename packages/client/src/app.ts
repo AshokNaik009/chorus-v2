@@ -1779,7 +1779,7 @@ export class TuiApp {
     if (await this.handlePanelClick(mouse)) return
     if (this.trackHover(mouse)) return
     if (await this.handlePaneButton(mouse)) return
-    if (await this.handleStatusClick(mouse)) return
+    if (await this.handleChromeButtons(mouse)) return
     if (await this.handleChromeClick(mouse)) return
 
     if (await this.handlePaneMouse(mouse)) return
@@ -2186,12 +2186,37 @@ export class TuiApp {
    * `leap-chorus kill-server` from another shell. A thing you can start from the UI
    * should be stoppable from the UI.
    */
+  /**
+   * The key a command is bound to, spelled for a menu (`C-b g`), or '' when unbound.
+   * Menus show it so that a mouse user learns the key by using the menu.
+   */
+  private keyFor(command: string): string {
+    const entry = resolveKeymap(this.config).entries.find((candidate) => candidate.command === command)
+    if (entry === undefined) return ''
+    const prefix = prefixChords(this.config)[0] ?? 'C-b'
+    // `S-g` reads as `G`: what the user actually types.
+    const chord = entry.chord.replace(/^S-([a-z])$/, (_, letter: string) => letter.toUpperCase())
+    return entry.dispatch === 'prefix' ? `${prefix} ${chord}` : chord
+  }
+
+  /** A menu label with its key right-aligned in a fixed column. */
+  private menuLabel(label: string, command: string): string {
+    const key = this.keyFor(command)
+    return key.length === 0 ? label : `${label.padEnd(20)}${key}`
+  }
+
   private openAppMenu(column: number, row: number): void {
     this.menu = {
       menu: new ContextMenu(
         [
+          { label: this.menuLabel('find a pane…', 'client.goto'), id: 'goto' },
+          { label: this.menuLabel('search scrollback…', 'client.copy-mode'), id: 'search' },
+          { label: this.menuLabel('keybinds', 'client.key-help'), id: 'keybinds' },
+          { label: this.menuLabel('resize panes', 'client.resize-mode'), id: 'resize' },
+          { label: this.menuLabel('new worktree…', 'client.new-worktree'), id: 'new-worktree' },
+          { label: this.menuLabel('open worktree…', 'client.open-worktree'), id: 'open-worktree' },
+          { label: this.menuLabel('remove worktree…', 'client.remove-worktree'), id: 'remove-worktree' },
           { label: 'settings', id: 'settings' },
-          { label: 'keybinds', id: 'keybinds' },
           { label: 'reload config', id: 'reload' },
           { label: 'detach', id: 'detach' },
           { label: 'stop server', id: 'stop' }
@@ -2206,7 +2231,23 @@ export class TuiApp {
             this.requestRender()
             return
           case 'keybinds':
-            await this.runCommand('client.settings')
+            await this.runCommand('client.key-help')
+            return
+          case 'goto':
+            await this.runCommand('client.goto')
+            return
+          case 'search':
+            await this.runCommand('client.copy-mode')
+            if (this.copy !== null) this.copy.prompt = { direction: 'forward', text: '' }
+            this.requestRender()
+            return
+          case 'resize':
+            await this.runCommand('client.resize-mode')
+            return
+          case 'new-worktree':
+          case 'open-worktree':
+          case 'remove-worktree':
+            await this.runCommand(`client.${id}`)
             return
           case 'reload':
             await this.runCommand('client.reload-config')
@@ -2403,6 +2444,29 @@ export class TuiApp {
   }
 
   /**
+   * herdr-ts: the buttons that put keyboard-only features on the mouse.
+   *
+   * `⌕ find` (sidebar header) opens Go To, `? keys` (status bar) opens key help, and a
+   * click on a mode pill (` COPY `, ` RESIZE `, ` NAVIGATE `) leaves that mode — the
+   * rule being that anything reachable by a key also has something on screen to click.
+   */
+  private async handleChromeButtons(mouse: MouseEvent): Promise<boolean> {
+    const on = (span: { x: number; end: number; y: number } | null): boolean =>
+      span !== null && mouse.row === span.y && mouse.column >= span.x && mouse.column < span.end
+    const { findButton, keysButton, modePill } = this.hits
+    if (!on(findButton) && !on(keysButton) && !on(modePill)) return false
+    if (mouse.kind !== 'down' || mouse.button !== 'left') return true
+    if (on(findButton)) await this.runCommand('client.goto')
+    else if (on(keysButton)) await this.runCommand('client.key-help')
+    else {
+      if (this.copy !== null) this.copy = null
+      else this.exitMode()
+      this.requestRender()
+    }
+    return true
+  }
+
+  /**
    * A click on a pane's border buttons.
    *
    * Checked before the pane hit test, because the buttons sit *on* the border and the
@@ -2422,6 +2486,17 @@ export class TuiApp {
     if (button === undefined) return false
 
     switch (button.action) {
+      case 'search': {
+        // Copy mode with its `/` prompt already open: type, Enter, `n`/`N`, Esc.
+        if (this.state.focusedPaneId !== button.paneId) await this.call('pane.focus', { paneId: button.paneId })
+        this.state = { ...this.state, focusedPaneId: button.paneId }
+        await this.runCommand('client.copy-mode')
+        if (this.copy !== null && this.copy.paneId === button.paneId) {
+          this.copy.prompt = { direction: 'forward', text: '' }
+          this.requestRender()
+        }
+        return true
+      }
       case 'split-right':
         await this.call('pane.split', { targetPaneId: button.paneId, direction: 'right', focus: true })
         return true
@@ -3955,6 +4030,9 @@ export class TuiApp {
           menu: new ContextMenu(
             [
               { label: 'Rename', id: 'rename' },
+              { label: 'New worktree…', id: 'new-worktree' },
+              { label: 'Open worktree…', id: 'open-worktree' },
+              { label: 'Remove worktree', id: 'remove-worktree' },
               { label: 'Close', id: 'close' }
             ],
             { column: mouse.column, row: mouse.row }
@@ -3964,6 +4042,10 @@ export class TuiApp {
             if (workspace === null) return
             if (id === 'rename') {
               this.openRename('workspace', workspace.workspaceId, workspaceTitle(workspace))
+              return
+            }
+            if (id === 'new-worktree' || id === 'open-worktree' || id === 'remove-worktree') {
+              await this.beginWorktreeAction(id === 'new-worktree' ? 'new' : id === 'open-worktree' ? 'open' : 'remove', workspace.workspaceId)
               return
             }
             this.closeWorkspaceInteractive(workspace.workspaceId)
@@ -4564,6 +4646,9 @@ export class TuiApp {
 
   private setStatus(text: string): void {
     this.status = text
+    // Without a redraw a message set on an idle screen never appeared (the worktree
+    // guards were invisible until something else repainted).
+    this.requestRender()
   }
 
   /** Compose, diff, encode, write. Returns what the frame cost. */
@@ -4777,8 +4862,9 @@ export class TuiApp {
         renderStatusBar(
           this.back,
           { x: 0, y: this.rows - 1, width: this.cols, height: 1 },
-          this.statusContent(),
-          this.palette
+          { ...this.statusContent(), button: '? keys' },
+          this.palette,
+          this.hits
         )
       }
 
@@ -4924,7 +5010,7 @@ export class TuiApp {
             ? this.panels.hint()
       : this.status.length > 0
         ? this.status
-        : `${describeChord(prefixChords(this.config)[0] ?? 'C-b')} ? · menu for keys`
+        : `drag to copy · right-click a workspace · ${describeChord(prefixChords(this.config)[0] ?? 'C-b')} for keys`
     return { left, right }
   }
 

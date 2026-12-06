@@ -1,0 +1,102 @@
+PASS 17-9-menu-and-right-click
+expected: sidebar 'menu' lists find/search/keys/resize/worktrees with keys; right-click on a workspace offers New/Open/Remove worktree
+
+--- evidence ---
+sidebar 'menu' lists every feature with its key: true
+'find a pane…' opens Go To: true
+right-click on workspace row 1 shows worktree items: true ({"x":31,"y":0})
+'New worktree…' at {"x":6,"y":3}
+after clicking 'New worktree…' the menu closed (true) and the worktree flow answered: true
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane        Herdr worktree actions require a workspace inside a Git work tree  ? keys
+--- menu ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± changes                                                                                     │
+                           find a pane…        C-b g                                                         │
+                           search scrollback…  C-b [                                                         │
+                           keybinds            C-b ?                                                         │
+                           resize panes        C-b r                                                         │
+                           new worktree…       C-b G                                                         │
+                           open worktree…                                                                    │
+                           remove worktree…                                                                  │
+                           settings                                                                          │
+                           reload config                                                                     │
+                           detach                                                                            │
+                           stop server                                                                       │
+                                                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane        Herdr worktree actions require a workspace inside a Git work tree  ? keys

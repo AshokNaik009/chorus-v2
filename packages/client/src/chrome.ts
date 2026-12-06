@@ -116,6 +116,12 @@ export interface HitRegions {
   readonly groupToggles: Array<{ readonly x: number; readonly y: number; readonly key: string }>
   /** The tab bar's "new tab" button, or null when the bar is hidden. */
   newTabSpan: { readonly x: number; readonly end: number } | null
+  /** `⌕ find` on the sidebar's `spaces` header: opens Go To. */
+  findButton: { readonly x: number; readonly end: number; readonly y: number } | null
+  /** `? keys` at the status bar's right end: opens key help. */
+  keysButton: { readonly x: number; readonly end: number; readonly y: number } | null
+  /** The mode pill (` COPY `, ` RESIZE `, ` NAVIGATE `): a click leaves the mode. */
+  modePill: { readonly x: number; readonly end: number; readonly y: number } | null
   /** Buttons drawn on a pane's top border. */
   readonly paneButtons: Array<{
     readonly x: number
@@ -127,7 +133,7 @@ export interface HitRegions {
 }
 
 /** What a pane's border buttons do. */
-export type PaneButtonAction = 'split-right' | 'split-down' | 'close'
+export type PaneButtonAction = 'search' | 'split-right' | 'split-down' | 'close'
 
 export function emptyHitRegions(): HitRegions {
   return {
@@ -145,6 +151,9 @@ export function emptyHitRegions(): HitRegions {
     workspaceCloseSpans: [],
     groupToggles: [],
     newTabSpan: null,
+    findButton: null,
+    keysButton: null,
+    modePill: null,
     paneButtons: []
   }
 }
@@ -457,6 +466,15 @@ export function renderSidebar(
   const summaries = options.summaries ?? NO_SUMMARIES
 
   let y = sectionHeader(strip, area.y, 'spaces')
+  // herdr-ts: Go To on the mouse. The header row is the one row with room to spare at
+  // the default 30 columns; the action row below is already full.
+  const find = '⌕ find'
+  if (y > area.y && area.width >= INDEX_X + 'spaces'.length + find.length + RIGHT_PAD + 2) {
+    const fx = area.x + area.width - RIGHT_PAD - find.length
+    const base = weight(hovered(palette.card, area.y === strip.hoverRow), ATTR_DIM)
+    buffer.writeString(fx, area.y, find, base, area.x + area.width)
+    hits.findButton = { x: fx, end: fx + find.length, y: area.y }
+  }
   let first = true
   const collapsed = options.collapsedGroups ?? new Set<string>()
   for (const entry of worktreeEntries(workspaces, options.worktreeGroups ?? {}, collapsed, state.activeWorkspaceId)) {
@@ -959,11 +977,14 @@ function workspaceNameOf(state: SessionStateSnapshot, workspaceId: string, numbe
  */
 export const PANE_BUTTON_SETS: Readonly<Record<'icons' | 'ascii', readonly { label: string; action: PaneButtonAction }[]>> = {
   icons: [
+    // herdr-ts: search the pane's scrollback without knowing `C-b [` then `/`.
+    { label: '⌕', action: 'search' },
     { label: '◨', action: 'split-right' },
     { label: '⬓', action: 'split-down' },
     { label: '✕', action: 'close' }
   ],
   ascii: [
+    { label: '/', action: 'search' },
     { label: '|', action: 'split-right' },
     { label: '_', action: 'split-down' },
     { label: 'x', action: 'close' }
@@ -1067,28 +1088,42 @@ export interface StatusContent {
    * keys, in place of the left side.
    */
   readonly mode?: { readonly label: string; readonly style: Style; readonly hint: string }
+  /** A clickable label drawn at the right end (herdr-ts: `? keys`). */
+  readonly button?: string
 }
 
 export function renderStatusBar(
   buffer: ScreenBuffer,
   area: Rect,
   content: StatusContent,
-  palette: Palette
+  palette: Palette,
+  hits?: HitRegions
 ): void {
   buffer.fill(area, ' ', palette.status)
-  const room = Math.max(0, area.width - 2)
+  let room = Math.max(0, area.width - 2)
   if (content.mode !== undefined) {
     const pill = ` ${content.mode.label} `
     const end = area.x + area.width
     buffer.writeString(area.x, area.y, truncate(pill, area.width), { ...content.mode.style, attrs: content.mode.style.attrs | ATTR_BOLD }, end)
     buffer.writeString(area.x + pill.length + 1, area.y, truncate(content.mode.hint, Math.max(0, area.width - pill.length - 1)), palette.status, end)
+    if (hits !== undefined) hits.modePill = { x: area.x, end: area.x + pill.length, y: area.y }
     return
+  }
+  // The button takes the right end; the right-hand text moves left of it.
+  let rightEdge = area.x + area.width - 1
+  if (content.button !== undefined && area.width >= content.left.length + content.button.length + 6) {
+    const label = ` ${content.button} `
+    const bx = area.x + area.width - label.length
+    buffer.writeString(bx, area.y, label, { ...palette.status, attrs: palette.status.attrs | ATTR_INVERSE }, area.x + area.width)
+    if (hits !== undefined) hits.keysButton = { x: bx, end: bx + label.length, y: area.y }
+    rightEdge = bx - 1
+    room = Math.max(0, room - label.length - 1)
   }
   buffer.writeString(area.x + 1, area.y, truncate(content.left, room), palette.status, area.x + area.width)
   const rightWidth = Math.min(content.right.length, Math.max(0, room - content.left.length - 1))
   if (rightWidth > 0) {
     buffer.writeString(
-      area.x + area.width - 1 - rightWidth,
+      rightEdge - rightWidth,
       area.y,
       truncate(content.right, rightWidth),
       palette.status,

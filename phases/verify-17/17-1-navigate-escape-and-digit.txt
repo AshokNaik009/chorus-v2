@@ -6,8 +6,8 @@ Esc left navigate without switching: true
 '2' switched to workspace 2: true
 
 --- screen ---
- spaces                        1  +
-  1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+  1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
                               │$                                                                             │
 ▌ 2   workspace 2             │                                                                              │
 ▌     › 1                     │                                                                              │
@@ -35,4 +35,4 @@ Esc left navigate without switching: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [2]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [2]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

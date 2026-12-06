@@ -6,8 +6,8 @@ thumb '▐' drawn in the gutter: column 108
 track rows: 2..27
 click at the top of the track scrolled to the start of history: true
 --- before ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │276                                                                          ▕│
                               │277                                                                          ▕│
  + new ▤ files ± changes menu │278                                                                          ▕│
@@ -35,10 +35,10 @@ click at the top of the track scrolled to the start of history: true
                               │300                                                                          ▐│
                               │$                                                                            ▐│
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 --- after the click ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ seq 1 300                                                                  ▐│
                               │1                                                                            ▐│
  + new ▤ files ± changes menu │2                                                                            ▕│
@@ -66,11 +66,11 @@ click at the top of the track scrolled to the start of history: true
                               │24                                                                           ▕│
                               │25                                                                           ▕│
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ seq 1 300                                                                  ▐│
                               │1                                                                            ▐│
  + new ▤ files ± changes menu │2                                                                            ▕│
@@ -98,4 +98,4 @@ click at the top of the track scrolled to the start of history: true
                               │24                                                                           ▕│
                               │25                                                                           ▕│
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

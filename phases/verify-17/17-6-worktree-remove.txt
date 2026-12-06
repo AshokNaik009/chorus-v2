@@ -9,8 +9,8 @@ sidebar draws the checkout under its parent (├─/└─): true
 C-b X (remove_worktree) shows herdr's confirm: true
 checkout removed from git: true
 --- open dialog ---
- spaces                        1  +
-▌ 1   workspace 1            ▾╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1            ▾╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     main                    │$                                                                             │
 ▌     › 1                     │                                                                              │
  └─   workspace 2             │                                                                              │
@@ -23,9 +23,9 @@ checkout removed from git: true
        │ / filter worktrees                                                                2 checkouts│      │
        │──────────────────────────────────────────────────────────────────────────────────────────────│      │
        │ main                                                                                     open│      │
-       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-VeWpyZ/demo                   │      │
+       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgSk/demo                   │      │
        │ feat/x                                                                                   open│      │
-       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-VeWpyZ/wt/demo/feat-x         │      │
+       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgSk/wt/demo/feat-x         │      │
        │                                                                                              │      │
        │                                                                                              │      │
        │                                     ↵ open     esc cancel                                    │      │
@@ -38,10 +38,10 @@ checkout removed from git: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 --- remove dialog ---
- spaces                        1  +
-  1   workspace 1            ▾╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+  1   workspace 1            ▾╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
       main                    │$                                                                             │
 ▌└─   workspace 2             │                                                                              │
 ▌     feat/x                  │                                                                              │
@@ -53,7 +53,7 @@ checkout removed from git: true
                    ┌──────────────────────────────────────────────────────────────────────┐                  │
                    │ delete worktree checkout?                                            │                  │
                    │ This removes the checkout folder:                                    │                  │
-                   │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-VeWpy…│                  │
+                   │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgS…│                  │
                    │ The branch is not deleted. The Herdr workspace will close.           │                  │
                    │                                                                      │                  │
                    │                                                                      │                  │
@@ -69,7 +69,7 @@ checkout removed from git: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [2]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [2]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 
 --- screen ---
 

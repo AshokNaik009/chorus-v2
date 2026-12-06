@@ -5,8 +5,8 @@ expected: double-click inside a URL selects the URL without the trailing comma (
 clipboard after double-clicking inside the URL: "https://example.com/a_b"
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo see https://example.com/a_b, ok                                        │
                               │see https://example.com/a_b, ok                                               │
  + new ▤ files ± changes menu │$                                                                             │
@@ -34,4 +34,4 @@ clipboard after double-clicking inside the URL: "https://example.com/a_b"
                               │                          ┌───────────────────────┐                           │
                               │                          │● copied to clipboard  │                           │
                              «╰──────────────────────────└───────────────────────┘───────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

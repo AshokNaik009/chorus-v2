@@ -6,8 +6,8 @@ C-b ? opened herdr's key help: true
 /resize filters to the resize rows (and hides 'prefix mode'): true
 Esc, Esc closed it: true
 --- screen while filtered ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$                                                                             │
                               │                                                                              │
  + new ▤ files ± ┌──────────────────────────────────────────────────────────────────────────┐                │
@@ -35,11 +35,11 @@ Esc, Esc closed it: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$                                                                             │
                               │                                                                              │
  + new ▤ files ± changes menu │                                                                              │
@@ -67,4 +67,4 @@ Esc, Esc closed it: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

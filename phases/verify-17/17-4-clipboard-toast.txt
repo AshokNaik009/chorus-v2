@@ -5,8 +5,8 @@ expected: copy mode y (copying the current match) shows '● copied to clipboard
 clipboard: "toast-me"
 toast shown: true; gone after 2 s: true
 --- screen with the toast ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo toast-me                                                               │
                               │toast-me                                                                      │
  + new ▤ files ± changes menu │$                                                                             │
@@ -34,11 +34,11 @@ toast shown: true; gone after 2 s: true
                               │                          ┌───────────────────────┐                           │
                               │                          │● copied to clipboard  │                           │
                              «╰──────────────────────────└───────────────────────┘───────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo toast-me                                                               │
                               │toast-me                                                                      │
  + new ▤ files ± changes menu │$                                                                             │
@@ -66,4 +66,4 @@ toast shown: true; gone after 2 s: true
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

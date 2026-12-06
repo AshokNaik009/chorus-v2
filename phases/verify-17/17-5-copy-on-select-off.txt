@@ -5,8 +5,8 @@ expected: with copy_on_select = false the release copies nothing; Ctrl+C then co
 not copied on release: true; after Ctrl+C: "keep-me"
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo keep-me-here                                                           │
                               │keep-me-here                                                                  │
  + new ▤ files ± changes menu │$                                                                             │
@@ -34,4 +34,4 @@ not copied on release: true; after Ctrl+C: "keep-me"
                               │                          ┌───────────────────────┐                           │
                               │                          │● copied to clipboard  │                           │
                              «╰──────────────────────────└───────────────────────┘───────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

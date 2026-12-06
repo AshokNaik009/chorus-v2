@@ -5,8 +5,8 @@ expected: Ctrl+hover underlines the link; Ctrl+click opens https://example.com/d
 Ctrl+hover underlines the URL cells: true; Ctrl+click ran $BROWSER with: "https://example.com/docs"
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo visit https://example.com/docs now                                     │
                               │visit https://example.com/docs now                                            │
  + new ▤ files ± changes menu │$                                                                             │
@@ -34,4 +34,4 @@ Ctrl+hover underlines the URL cells: true; Ctrl+click ran $BROWSER with: "https:
                               │                                                                              │
                               │                                                                              │
                              «╰──────────────────────────────────────────────────────────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

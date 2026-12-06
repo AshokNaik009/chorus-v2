@@ -1,0 +1,37 @@
+PASS 17-9-find-button
+expected: clicking '⌕ find' in the sidebar header opens Go To (no keys)
+
+--- evidence ---
+'⌕ find' drawn at {"x":23,"y":0}
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ ┌─ Go to ────────────────────────────────────────────────────────────────────────────────────────────────┐✕╮
+▌ │ / search agents and terminals                                                                1 terminal│ │
+  │────────────────────────────────────────────────────────────────────────────────────────────────────────│ │
+ +│ workspace 1                                                                                            │ │
+  │ └─ ◆ · workspace 1                                                              terminal    shell      │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │                                                                                                        │ │
+  │ workspace 1 / 1 / w1:p1                                                                                │ │
+  │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-tCUr6e/home                                       │ │
+  │ ↑↓/j/k rows · ←→ workspace · / search · a/b/w/i/d filter · enter open · esc close                      │ │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────┘─╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

@@ -6,8 +6,8 @@ output line at row 3, column 31
 clipboard after dragging 11 cells: "alpha-bravo"; toast: true
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$ echo alpha-bravo-charlie                                                    │
                               │alpha-bravo-charlie                                                           │
  + new ▤ files ± changes menu │$                                                                             │
@@ -35,4 +35,4 @@ clipboard after dragging 11 cells: "alpha-bravo"; toast: true
                               │                          ┌───────────────────────┐                           │
                               │                          │● copied to clipboard  │                           │
                              «╰──────────────────────────└───────────────────────┘───────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

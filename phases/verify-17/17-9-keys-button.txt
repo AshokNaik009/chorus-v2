@@ -1,0 +1,37 @@
+PASS 17-9-keys-button
+expected: clicking '? keys' on the status bar opens key help
+
+--- evidence ---
+'? keys' drawn at {"x":103,"y":29}
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± ┌──────────────────────────────────────────────────────────────────────────┐                │
+                 │keybinds                                                       esc close  │                │
+                 │ / press / to filter by command or shortcut                               │                │
+                 │                                                                          │                │
+                 │ global                                                                  █│                │
+                 │ Ctrl+B                       prefix mode                                █│                │
+                 │ prefix+?                     keybinds                                   █│                │
+                 │ prefix+s                     settings                                   ││                │
+                 │ prefix+q                     detach                                     ││                │
+                 │ prefix+shift+r               reload config                              ││                │
+                 │ prefix+o                     open notification target                   ││                │
+                 │                                                                         ││                │
+                 │ navigation                                                              ││                │
+                 │ esc                          back                                       ││                │
+                 │ up / down                    workspace list                             ││                │
+                 │ h / j / k / l / left / right move focus                                 ││                │
+                 │ tab / shift+tab              cycle pane                                 ││                │
+                 │ enter                        open workspace                             ││                │
+                 │ 1..9                         switch workspace                           ││                │
+                 │                                                                          │                │
+                 │ search / · scroll j/k/↑↓/pgup/pgdn · close esc/enter                     │                │
+                 └──────────────────────────────────────────────────────────────────────────┘                │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

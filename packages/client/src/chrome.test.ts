@@ -196,7 +196,7 @@ function draw(
 describe('the rhythm is one row (criterion 2)', () => {
   it('an empty session is a header, a blank and the action row', () => {
     const drawn = draw(snapshot([]))
-    expect(drawn.rows[0]?.trim()).toBe('spaces')
+    expect(drawn.rows[0]?.trim()).toMatch(/^spaces +⌕ find$/)
     expect(drawn.rows[1]).toBe('')
     expect(drawn.rows[2]).toContain('+ new')
     // Nothing invented below it: no agents card, no placeholder row.
@@ -205,7 +205,7 @@ describe('the rhythm is one row (criterion 2)', () => {
 
   it('one workspace with no agent draws no agents card at all', () => {
     const drawn = draw(snapshot([{ id: 'w1', label: 'solo', panes: [null] }]))
-    expect(drawn.rows[0]?.trim()).toBe('spaces')
+    expect(drawn.rows[0]?.trim()).toMatch(/^spaces +⌕ find$/)
     expect(drawn.rows[1]).toContain('solo')
     // Its one tab is nested under it, because it is the active workspace.
     // The bar down the left is the selection, and it runs the whole entry — name,
@@ -221,7 +221,7 @@ describe('the rhythm is one row (criterion 2)', () => {
     // The whole strip, as text. This is the assertion the phase is actually about:
     // if somebody adds a row without a blank beside it, this is what changes.
     expect(drawn.body.slice(0, 25)).toEqual([
-      ' spaces',
+      ' spaces                ⌕ find',
       '▌ 1 ◐ herdr',
       '▌     main ↑1 *',
       '▌     › 1',
@@ -262,7 +262,7 @@ describe('the rhythm is one row (criterion 2)', () => {
   it('the strip stops drawing when it runs out of rows rather than overflowing', () => {
     const drawn = draw(fourAndFour(), { summaries: SUMMARIES, height: 7 })
     expect(drawn.rows).toHaveLength(7)
-    expect(drawn.rows[0]?.trim()).toBe('spaces')
+    expect(drawn.rows[0]?.trim()).toMatch(/^spaces +⌕ find$/)
     // The last row is the collapse arrow's, which is drawn wherever the strip ends.
     expect(drawn.rows[6]).toContain('«')
   })
@@ -285,7 +285,7 @@ describe('the same design at 22 columns and at 30 (criterion 2)', () => {
     const drawn = draw(fourAndFour(), { summaries: SUMMARIES, width: 22 })
     // The structure is identical; the strip is a design that narrows, not a different
     // layout below a threshold.
-    expect(drawn.rows[0]?.trim()).toBe('spaces')
+    expect(drawn.rows[0]?.trim()).toMatch(/^spaces +⌕ find$/)
     expect(drawn.rows[1]).toContain('herdr')
     expect(drawn.rows[5]).toBe('')
     expect(drawn.row('web-dashboard')).toBe(6)

@@ -7,8 +7,8 @@ C-b [ entered copy mode: true
 clipboard after V j y: "150\n151"
 scroll restored to where copy mode was entered: true
 --- screen after /150 ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │150                                                                          ▕│
                               │151                                                                          ▕│
  + new ▤ files ± changes menu │152                                                                          ▕│
@@ -39,8 +39,8 @@ scroll restored to where copy mode was entered: true
  COPY  h/j/k/l w/b/e { } move  / ? search  n/N repeat 1/1  v/space select  y/enter copy  esc clear  q exit
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────────────────────────────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │276                                                                          ▕│
                               │277                                                                          ▕│
  + new ▤ files ± changes menu │278                                                                          ▕│
@@ -68,4 +68,4 @@ scroll restored to where copy mode was entered: true
                               │300                       ┌───────────────────────┐                          ▐│
                               │$                         │● copied to clipboard  │                          ▐│
                              «╰──────────────────────────└───────────────────────┘───────────────────────────╯
- leap-chorus  [1]  1  1 pane                                                         Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

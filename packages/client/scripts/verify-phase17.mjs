@@ -604,6 +604,93 @@ await check('17-6-worktree-remove', {}, async (tui, note) => {
   }
 })
 
+// ---- slice 9: every feature has something to click ----------------------------------
+
+/** Where `text` first appears on screen: { x, y } or null. */
+const locateAt = (screen, text) => {
+  const lines = screen.split('\n')
+  for (let y = 0; y < lines.length; y++) {
+    const x = lines[y].indexOf(text)
+    if (x >= 0) return { x, y }
+  }
+  return null
+}
+const click = (tui, at) => tui.write(press(at.x, at.y) + release(at.x, at.y))
+const rightClick = (tui, at) => tui.write(`\x1b[<2;${at.x + 1};${at.y + 1}M\x1b[<2;${at.x + 1};${at.y + 1}m`)
+
+await check('17-9-find-button', {}, async (tui, note) => {
+  const at = locateAt(await tui.screen(), '⌕ find')
+  note(`'⌕ find' drawn at ${JSON.stringify(at)}`)
+  if (at === null) return { ok: false, expect: "'⌕ find' on the sidebar header" }
+  click(tui, at)
+  const open = await tui.waitFor((s) => s.includes(' Go to '))
+  return { ok: open, expect: "clicking '⌕ find' in the sidebar header opens Go To (no keys)" }
+})
+
+await check('17-9-keys-button', {}, async (tui, note) => {
+  const at = locateAt(await tui.screen(), '? keys')
+  note(`'? keys' drawn at ${JSON.stringify(at)}`)
+  if (at === null) return { ok: false, expect: "'? keys' on the status bar" }
+  click(tui, at)
+  const open = await tui.waitFor((s) => s.includes('keybinds'))
+  return { ok: open, expect: "clicking '? keys' on the status bar opens key help" }
+})
+
+await check('17-9-pane-search-icon', {}, async (tui, note) => {
+  tui.write('seq 1 60\r')
+  await tui.waitFor((s) => s.includes('60'))
+  const at = locateAt(await tui.screen(), '⌕')
+  // The sidebar's `⌕ find` comes first on row 0; the pane's icon is on the pane's top border.
+  const lines = (await tui.screen()).split('\n')
+  let icon = null
+  for (let y = 0; y < lines.length && icon === null; y++) {
+    const x = lines[y].indexOf('⌕ ◨')
+    if (x >= 0) icon = { x, y }
+  }
+  note(`pane title icons at ${JSON.stringify(icon)} (first ⌕ anywhere: ${JSON.stringify(at)})`)
+  if (icon === null) return { ok: false, expect: '⌕ beside ◨ ⬓ ✕ on the pane title bar' }
+  click(tui, icon)
+  const prompt = await tui.waitFor((s) => s.includes(' COPY ') && s.includes('enter search'))
+  note(`COPY with the / prompt open: ${prompt}`)
+  tui.write('42\r')
+  const found = await tui.waitFor((s) => s.includes('1/1'))
+  note(`typed 42 + Enter → match counter 1/1: ${found}`)
+  const pill = locateAt(await tui.screen(), ' COPY ')
+  click(tui, pill)
+  const left = await tui.waitFor((s) => !s.includes(' COPY '))
+  note(`click on the COPY pill leaves copy mode: ${left}`)
+  return { ok: prompt && found && left, expect: 'clicking ⌕ on the pane title opens copy mode with the / prompt; 42 finds 1/1; clicking the COPY pill exits' }
+})
+
+await check('17-9-menu-and-right-click', {}, async (tui, note) => {
+  const menu = locateAt(await tui.screen(), 'menu')
+  click(tui, menu)
+  const shown = await tui.waitFor((s) => s.includes('find a pane…') && s.includes('new worktree…') && s.includes('search scrollback…'))
+  const menuScreen = await tui.screen()
+  note(`sidebar 'menu' lists every feature with its key: ${shown}`)
+  const item = locateAt(menuScreen, 'find a pane…')
+  click(tui, item)
+  const goto = await tui.waitFor((s) => s.includes(' Go to '))
+  note(`'find a pane…' opens Go To: ${goto}`)
+  tui.write('\x1b')
+  await sleep(300)
+  const row = locateAt(await tui.screen(), '1 ')
+  const ws = (await tui.screen()).split('\n').findIndex((line, y) => y > 0 && /^.{0,4}1\s/.test(line))
+  rightClick(tui, { x: 4, y: ws })
+  const ctx = await tui.waitFor((s) => s.includes('New worktree…') && s.includes('Remove worktree'))
+  note(`right-click on workspace row ${ws} shows worktree items: ${ctx} (${JSON.stringify(row)})`)
+  const nw = locateAt(await tui.screen(), 'New worktree…')
+  note(`'New worktree…' at ${JSON.stringify(nw)}`)
+  if (nw !== null) click(tui, nw)
+  const closed = await tui.waitFor((s) => !s.includes('Remove worktree'), 4000)
+  await sleep(500)
+  const after = await tui.screen()
+  const guard = closed && after.split('\n').at(-1).includes('require a workspace inside a Git work tree')
+  note(`after clicking 'New worktree…' the menu closed (${closed}) and the worktree flow answered: ${guard}\n${after}`)
+  note(`--- menu ---\n${menuScreen}`)
+  return { ok: shown && goto && ctx && guard, expect: "sidebar 'menu' lists find/search/keys/resize/worktrees with keys; right-click on a workspace offers New/Open/Remove worktree" }
+})
+
 // ---- summary ----------------------------------------------------------------------
 const failed = results.filter((result) => !result.ok)
 process.stdout.write(`\n${results.length - failed.length}/${results.length} passed; captures in ${OUT}\n`)

@@ -6,8 +6,8 @@ split column before: 69
 split column after h×3: 57
 
 --- screen ---
- spaces                        1  +
-▌ 1   workspace 1             ╭─pane 1───────────── ◨ ⬓ ✕╮╭─pane 2───────────────────────────────────── ◨ ⬓ ✕╮
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────── ⌕ ◨ ⬓ ✕╮╭─pane 2─────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1                     │$                         ││$                                                 │
                               │                          ││                                                  │
  + new ▤ files ± changes menu │                          ││                                                  │
@@ -35,4 +35,4 @@ split column after h×3: 57
                               │                          ││                                                  │
                               │                          ││                                                  │
                              «╰──────────────────────────╯╰──────────────────────────────────────────────────╯
- leap-chorus  [1]  1  2 panes                                                        Ctrl+B ? · menu for keys
+ leap-chorus  [1]  1  2 panes                drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

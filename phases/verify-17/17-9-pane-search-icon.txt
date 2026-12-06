@@ -1,0 +1,40 @@
+PASS 17-9-pane-search-icon
+expected: clicking ⌕ on the pane title opens copy mode with the / prompt; 42 finds 1/1; clicking the COPY pill exits
+
+--- evidence ---
+pane title icons at {"x":102,"y":1} (first ⌕ anywhere: {"x":23,"y":0})
+COPY with the / prompt open: true
+typed 42 + Enter → match counter 1/1: true
+click on the COPY pill leaves copy mode: true
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │36                                                                           ▕│
+                              │37                                                                           ▕│
+ + new ▤ files ± changes menu │38                                                                           ▕│
+                              │39                                                                           ▕│
+                              │40                                                                           ▕│
+                              │41                                                                           ▕│
+                              │42                                                                           ▕│
+                              │43                                                                           ▕│
+                              │44                                                                           ▕│
+                              │45                                                                           ▕│
+                              │46                                                                           ▕│
+                             ⋮│47                                                                           ▕│
+                             ⋮│48                                                                           ▕│
+                             ⋮│49                                                                           ▕│
+                              │50                                                                           ▕│
+                              │51                                                                           ▐│
+                              │52                                                                           ▐│
+                              │53                                                                           ▐│
+                              │54                                                                           ▐│
+                              │55                                                                           ▐│
+                              │56                                                                           ▐│
+                              │57                                                                           ▐│
+                              │58                                                                           ▐│
+                              │59                                                                           ▐│
+                              │60                                                                           ▐│
+                              │$                                                                            ▐│
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
