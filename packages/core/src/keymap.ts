@@ -17,7 +17,8 @@
  *   `esc`.
  * - **Custom commands** (`[[keys.command]]`) bind like actions and carry their index.
  *
- * What is ours: `keys.preset`. herdr's defaults are the default; `"tmux"` restores the
+ * What is ours: `keys.preset`. herdr's defaults are the default; `"simple"` adds
+ * one-press shortcuts on top of them (`SIMPLE_PRESET_DIRECT`); `"tmux"` restores the
  * bindings herdr-ts shipped before phase 16 (PHASE-14 decision 3). Our own
  * `keys.bindings` / `keys.direct-bindings` tables (chord -> command name) still load and
  * layer on top of either preset as user bindings.
@@ -125,6 +126,24 @@ export const HERDR_PRESET_EXTRAS: Readonly<Record<string, string>> = {
   PageDown: 'pane.scroll-down',
   End: 'pane.scroll-bottom'
 }
+
+/**
+ * `keys.preset = "simple"`: herdr's defaults plus these, with no prefix.
+ *
+ * For people who will never learn "press Ctrl+B, let go, then press R". The chords are
+ * ones a shell or editor rarely wants: Ctrl+Alt+letter, and Alt+digit (which herdr
+ * itself offers as `[keys.indexed] tabs = "alt"`). They are preset *defaults*, so a
+ * user's own binding on the same chord wins quietly, and
+ * `[keys.direct-bindings] "C-A-r" = ""` releases one to the pane.
+ * herdr's notation; `indexed` expands over 1..9.
+ */
+export const SIMPLE_PRESET_DIRECT: readonly { readonly key: string; readonly command: string; readonly kind?: 'indexed' }[] = [
+  { key: 'ctrl+alt+r', command: 'client.resize-mode' },
+  { key: 'ctrl+alt+c', command: 'client.copy-mode' },
+  { key: 'ctrl+alt+g', command: 'client.goto' },
+  { key: 'ctrl+alt+w', command: 'client.workspace-picker' },
+  { key: 'alt+1..9', command: 'tab.switch', kind: 'indexed' }
+]
 
 /**
  * `keys.preset = "tmux"`: herdr-ts's bindings before phase 16, exactly.
@@ -577,7 +596,7 @@ function resolve(config: Config): ResolvedKeymap {
         if (written !== undefined) bindHerdr(field, written, action.command, action.kind, 'user')
         continue
       }
-      if (written !== undefined || keys.preset !== 'herdr') continue
+      if (written !== undefined || keys.preset === 'tmux') continue
       // A legacy `[keys.indexed]` entry is user configuration for that target and
       // displaces the modern default (herdr's `apply_indexed!`).
       const legacy = legacyFor[name]
@@ -608,6 +627,14 @@ function resolve(config: Config): ResolvedKeymap {
       bindOurs(table, 'prefix', 'keys.preset', 'default')
     } else {
       bindOurs(HERDR_PRESET_EXTRAS, 'prefix', 'keys.preset', 'default')
+      if (keys.preset === 'simple') {
+        for (const shortcut of SIMPLE_PRESET_DIRECT) {
+          // A herdr action the user rebound takes its simple shortcut with it, as the
+          // tmux preset's table does.
+          if (userCommands.has(shortcut.command)) continue
+          bindHerdr('keys.preset.simple', [shortcut.key], shortcut.command, shortcut.kind, 'default')
+        }
+      }
       // herdr: pressing the prefix twice sends a literal prefix key.
       for (const prefix of prefixes) {
         if (!registry.prefix.has(canonicalChord(prefix))) {

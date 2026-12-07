@@ -304,8 +304,11 @@ export interface CustomCommandConfig {
 export interface KeysConfig {
   /** The key(s) that arm prefix bindings, as written: herdr's `ctrl+b` or our `C-b`. */
   readonly prefix: string | readonly string[]
-  /** `herdr` (default): herdr's keymap. `tmux`: herdr-ts's bindings before phase 16. */
-  readonly preset: 'herdr' | 'tmux'
+  /**
+   * `herdr` (default): herdr's keymap. `simple`: herdr's plus one-press shortcuts for
+   * the modes (no prefix). `tmux`: herdr-ts's bindings before phase 16.
+   */
+  readonly preset: 'herdr' | 'simple' | 'tmux'
   /** Our `[keys.bindings]`: chord -> command, fired after the prefix; `""` unbinds. */
   readonly prefixBindings: Readonly<Record<string, string>>
   /** Our `[keys.direct-bindings]`: chord -> command, fired on its own. */
@@ -863,7 +866,7 @@ const FIELDS: readonly FieldSpec[] = [
 
   // ---- keys (the keymap: phase 16, second half) --------------------------------------
   f('keys.prefix', { kind: 'prefix' }, ['keys', 'prefix']),
-  f('keys.preset', E(['herdr', 'tmux']), ['keys', 'preset']),
+  f('keys.preset', E(['herdr', 'simple', 'tmux']), ['keys', 'preset']),
   f('keys.bindings', { kind: 'bindings' }, ['keys', 'prefixBindings']),
   f('keys.direct-bindings', { kind: 'bindings' }, ['keys', 'directBindings']),
   f('keys.help', HB, ['keys', 'actions', 'help']),

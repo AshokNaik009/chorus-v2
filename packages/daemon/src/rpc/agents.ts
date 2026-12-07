@@ -190,15 +190,17 @@ export function configSetTheme(context: ModelContext, params: Params): ConfigSet
 }
 
 /**
- * Set one boolean or number setting, by its dotted config path.
+ * Set one boolean or one-of-a-list setting, by its dotted config path.
  *
  * Restricted to a named list rather than accepting any path: this writes to the
  * user's config file, and "the client may put any key anywhere" is a much larger
  * promise than the settings dialog needs. Adding a toggle means adding a row here.
  */
-const WRITABLE: Readonly<Record<string, 'boolean'>> = {
+const WRITABLE: Readonly<Record<string, 'boolean' | readonly string[]>> = {
   'sound.agent-done': 'boolean',
-  'sound.agent-blocked': 'boolean'
+  'sound.agent-blocked': 'boolean',
+  // The settings dialog's toasts section. Off by default, as in herdr.
+  'ui.toast.delivery': ['off', 'herdr', 'terminal', 'system']
 }
 
 export function configSet(context: ModelContext, params: Params): ConfigSetResult {
@@ -206,8 +208,18 @@ export function configSet(context: ModelContext, params: Params): ConfigSetResul
   const kind = WRITABLE[path]
   if (kind === undefined) throw new RequestError(ErrorCodes.badRequest, `cannot set ${path}`)
   const value = params['value']
-  if (typeof value !== 'boolean') throw new RequestError(ErrorCodes.badRequest, `${path} must be a boolean`)
+  let literal: string
+  if (kind === 'boolean') {
+    if (typeof value !== 'boolean') throw new RequestError(ErrorCodes.badRequest, `${path} must be a boolean`)
+    literal = value ? 'true' : 'false'
+  } else {
+    if (typeof value !== 'string' || !kind.includes(value)) {
+      throw new RequestError(ErrorCodes.badRequest, `${path} must be one of ${kind.join(', ')}`)
+    }
+    literal = `"${value}"`
+  }
 
-  const [section, key] = path.split('.') as [string, string]
-  return { path: context.runtime.writeSetting(section, key, value ? 'true' : 'false'), config: null }
+  // Split at the *last* dot: `ui.toast.delivery` is `delivery` in `[ui.toast]`.
+  const dot = path.lastIndexOf('.')
+  return { path: context.runtime.writeSetting(path.slice(0, dot), path.slice(dot + 1), literal), config: null }
 }

@@ -1,0 +1,77 @@
+PASS 17-settings-toasts
+expected: settings → toasts: clicking 'in-app card' writes [ui.toast] delivery = "herdr" and cards then show
+
+--- evidence ---
+toasts tab lists the four deliveries with off in force: true
+clicking 'in-app card' marks it (true); config file now:
+[terminal]
+default_shell = "/bin/sh"
+shell_mode = "non_login"
+
+[ui.toast]
+delivery = "herdr"
+{"id":"cli:notification:show","result":{"type":"notification_show","shown":true,"reason":"shown"}}
+a notification now draws the in-app card: true
+--- dialog before ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1               ╭────────────────────────────────────────────────────────────╮                       │
+                        │  settings                                                  │                       │
+ + new ▤ files ± changes│   keys   theme   toasts   sound   integrations             │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │  ▸ (•) off                                                 │                       │
+                        │    ( ) in-app card                                         │                       │
+                        │    ( ) terminal notification                               │                       │
+                        │    ( ) system notification                                 │                       │
+                        │                                                            │                       │
+                        │  when an agent in another pane needs you or finishes       │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │  ↑↓ select · tab section · ↵ choose · esc close            │                       │
+                        ╰────────────────────────────────────────────────────────────╯                       │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                               ┌──────────────┐
+                              │                                                               │● build done  │
+                              │                                                               │  all green   │
+                             «╰───────────────────────────────────────────────────────────────└──────────────┘
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

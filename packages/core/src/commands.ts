@@ -56,7 +56,7 @@ export const COMMANDS: readonly CommandSpec[] = [
   { name: 'tab.move-next', summary: 'Move the active tab one position toward the back', scope: 'session' },
   { name: 'workspace.create', summary: 'Create a workspace', scope: 'session' },
   { name: 'workspace.rename', summary: 'Rename the active workspace', scope: 'session' },
-  { name: 'client.settings', summary: 'Open settings: theme and agent integrations', scope: 'client' },
+  { name: 'client.settings', summary: 'Open settings: theme, toasts, sound and agent integrations', scope: 'client' },
   { name: 'client.source-control', summary: 'Open the source control panel', scope: 'client' },
   { name: 'client.explorer', summary: 'Open the file explorer', scope: 'client' },
   { name: 'client.changes', summary: "Review this pane's changes: the Changes overlay", scope: 'client' },

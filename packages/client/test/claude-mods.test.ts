@@ -32,7 +32,7 @@ it('asks for workspace consent before enabling the pair and never invokes the gl
   ;({ client } = await connectTo(harness.paths))
   harness.command('?')
   await harness.waitForText('settings')
-  harness.write('\t\t\t')
+  harness.write('\t\t\t\t')
   await harness.waitForText('Claude mods (workspace): disabled')
   harness.write('\r')
   await harness.waitForText('Enable both Claude mods')

@@ -691,6 +691,116 @@ await check('17-9-menu-and-right-click', {}, async (tui, note) => {
   return { ok: shown && goto && ctx && guard, expect: "sidebar 'menu' lists find/search/keys/resize/worktrees with keys; right-click on a workspace offers New/Open/Remove worktree" }
 })
 
+// ---- toasts in the settings dialog (user request: choose delivery where themes are) --
+
+await check('17-settings-toasts', {}, async (tui, note) => {
+  tui.prefix('s')
+  await tui.waitFor((s) => s.includes(' toasts '))
+  const tab = locateAt(await tui.screen(), ' toasts ')
+  click(tui, tab)
+  const listed = await tui.waitFor((s) => s.includes('(•) off') && s.includes('( ) in-app card'))
+  const before = await tui.screen()
+  note(`toasts tab lists the four deliveries with off in force: ${listed}`)
+  const row = locateAt(before, '( ) in-app card')
+  click(tui, row)
+  const chosen = await tui.waitFor((s) => s.includes('(•) in-app card') && s.includes('( ) off'))
+  const file = readFileSync(tui.configPath, 'utf8')
+  const written = /\[ui\.toast\]\ndelivery = "herdr"/.test(file)
+  note(`clicking 'in-app card' marks it (${chosen}); config file now:\n${file}`)
+  tui.write('\x1b')
+  await sleep(300)
+  note(tui.herdr('notification', 'show', 'build done', '--body', 'all green'))
+  const card = await tui.waitFor((s) => s.includes('● build done'))
+  note(`a notification now draws the in-app card: ${card}`)
+  note(`--- dialog before ---\n${before}`)
+  return { ok: listed && chosen && written && card, expect: "settings → toasts: clicking 'in-app card' writes [ui.toast] delivery = \"herdr\" and cards then show" }
+})
+
+// ---- slice 10: keys.preset = "simple" ------------------------------------------------
+
+const SIMPLE = '[keys]\npreset = "simple"\n'
+
+await check('17-10-simple-direct-keys', { config: SIMPLE }, async (tui, note) => {
+  // Legacy encodings, as a terminal with Option-as-Meta sends them: ESC + the key.
+  tui.write('\x1b\x12')
+  const resize = await tui.waitFor((s) => s.includes(' RESIZE '))
+  note(`ctrl+alt+r → RESIZE: ${resize}`)
+  tui.write('\x1b')
+  await tui.waitFor((s) => !s.includes(' RESIZE '))
+  tui.write('\x1b\x07')
+  const goto = await tui.waitFor((s) => s.includes(' Go to '))
+  note(`ctrl+alt+g → Go To: ${goto}`)
+  tui.write('\x1b')
+  await tui.waitFor((s) => !s.includes(' Go to '))
+  tui.write('\x1b\x17')
+  const navigate = await tui.waitFor((s) => s.includes(' NAVIGATE '))
+  note(`ctrl+alt+w → NAVIGATE: ${navigate}`)
+  tui.write('\x1b')
+  await tui.waitFor((s) => !s.includes(' NAVIGATE '))
+  tui.write('\x1b\x03')
+  const copy = await tui.waitFor((s) => s.includes(' COPY '))
+  note(`ctrl+alt+c → COPY: ${copy}`)
+  tui.write('q')
+  await tui.waitFor((s) => !s.includes(' COPY '))
+  note(tui.herdr('tab', 'create'))
+  tui.herdr('tab', 'focus', 'w1:t2')
+  await sleep(400)
+  const before = tui.herdr('pane', 'current')
+  tui.write('\x1b1')
+  await sleep(600)
+  const after = tui.herdr('pane', 'current')
+  const tabOne = /w1:t1\b|"tab_id":"w1:t1"/.test(after) && !/w1:t1\b|"tab_id":"w1:t1"/.test(before)
+  note(`before alt+1: ${before.trim()}\nafter alt+1:  ${after.trim()}`)
+  return { ok: resize && goto && navigate && copy && tabOne, expect: 'simple preset: ctrl+alt+r/g/w/c open RESIZE / Go To / NAVIGATE / COPY with no prefix; alt+1 focuses tab 1' }
+})
+
+await check('17-10-herdr-preset-untouched', {}, async (tui, note) => {
+  tui.write('\x1b\x12')
+  await sleep(800)
+  const screen = await tui.screen()
+  note(`ctrl+alt+r under the default preset shows RESIZE: ${screen.includes(' RESIZE ')}`)
+  return { ok: !screen.includes(' RESIZE '), expect: 'the default (herdr) preset binds no ctrl+alt+r: it goes to the pane' }
+})
+
+await check('17-10-option-hint', { config: SIMPLE }, async (tui, note) => {
+  tui.write('®')
+  const hint = await tui.waitFor((s) => s.includes('Option+R typed ®'))
+  const line = (await tui.screen()).split('\n').at(-1)
+  note(`TERM_PROGRAM=${process.env.TERM_PROGRAM ?? '(unset)'}; status line: ${line}`)
+  tui.write('¡')
+  await sleep(400)
+  return { ok: hint, expect: "an Option-composed ® (Option+R without Option-as-Meta) explains where to turn it on" }
+})
+
+await check('17-10-agent-notice', { config: SIMPLE }, async (tui, note) => {
+  tui.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'working', '--source', 'verify')
+  const notice = await tui.waitFor((s) => s.includes('Alt+1..9 skip this pane · see ? keys'))
+  note(`status line: ${(await tui.screen()).split('\n').at(-1)}`)
+  tui.prefix('?')
+  await tui.waitFor((s) => s.includes('keybinds'))
+  tui.write('/')
+  for (const c of 'ctrl+alt+r') tui.write(c)
+  const listed = await tui.waitFor((s) => s.includes('prefix+r / ctrl+alt+r'))
+  const filtered = await tui.screen()
+  for (let i = 0; i < 10; i += 1) tui.write('\x7f')
+  for (const c of 'give one') tui.write(c)
+  const release = await tui.waitFor((s) => s.includes('under [keys.direct-bindings]: give one back'))
+  note(`key help filtered by ctrl+alt+r shows 'prefix+r / ctrl+alt+r': ${listed}; 'give one' finds the release line: ${release}`)
+  note(`--- key help, filter ctrl+alt+r ---\n${filtered}`)
+  const help = listed && release
+  return { ok: notice && help, expect: 'focusing an agent pane under the simple preset lists the one-press keys and how to release one' }
+})
+
+await check('17-10-release-one', { config: `${SIMPLE}\n[keys.direct-bindings]\n"C-A-r" = ""\n` }, async (tui, note) => {
+  tui.write('\x1b\x12')
+  await sleep(800)
+  const resize = (await tui.screen()).includes(' RESIZE ')
+  tui.write('\x1b\x07')
+  const goto = await tui.waitFor((s) => s.includes(' Go to '))
+  note(`released ctrl+alt+r opens RESIZE: ${resize}; ctrl+alt+g still opens Go To: ${goto}`)
+  return { ok: !resize && goto, expect: '[keys.direct-bindings] "C-A-r" = "" gives ctrl+alt+r back to the pane; the others stay' }
+})
+
 // ---- summary ----------------------------------------------------------------------
 const failed = results.filter((result) => !result.ok)
 process.stdout.write(`\n${results.length - failed.length}/${results.length} passed; captures in ${OUT}\n`)

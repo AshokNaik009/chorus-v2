@@ -1,0 +1,69 @@
+PASS 17-10-agent-notice
+expected: focusing an agent pane under the simple preset lists the one-press keys and how to release one
+
+--- evidence ---
+status line:  leap-chorus  [1]  1  1 pane  claude: working  Ctrl+Alt+R/C/G/W, Alt+1..9 skip this pane · see ? keys  ? keys
+key help filtered by ctrl+alt+r shows 'prefix+r / ctrl+alt+r': true; 'give one' finds the release line: true
+--- key help, filter ctrl+alt+r ---
+ spaces                ⌕ find  1  +
+▌ 1 ◐ workspace 1             ╭─pane 1──────────────────────────────────────────────────────────────c ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± ┌──────────────────────────────────────────────────────────────────────────┐                │
+                 │keybinds                                                       esc back   │                │
+ agents          │ / ctrl+alt+r█                                                            │                │
+    ◐ workspace 1│                                                                          │                │
+      working · c│ panes                                                                    │                │
+                 │ prefix+r / ctrl+alt+r      resize mode                                   │                │
+                 │                                                                          │                │
+                 │ simple keys                                                              │                │
+                 │ ctrl+alt+r/c/g/w, alt+1..9 taken before the pane sees them               │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │ edit ←→/home/end · kill ^u/^k · yank ^y · scroll ↑↓ · back esc           │                │
+                 └──────────────────────────────────────────────────────────────────────────┘                │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane  claude: working  drag to copy · right-click a workspace · Ctrl+B for k…  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1 ◐ workspace 1             ╭─pane 1──────────────────────────────────────────────────────────────c ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+ + new ▤ files ± ┌──────────────────────────────────────────────────────────────────────────┐                │
+                 │keybinds                                                       esc back   │                │
+ agents          │ / give one█                                                              │                │
+    ◐ workspace 1│                                                                          │                │
+      working · c│ simple keys                                                              │                │
+                 │ "C-A-r" = "" under [keys.direct-bindings]: give one back                 │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │                                                                          │                │
+                 │ edit ←→/home/end · kill ^u/^k · yank ^y · scroll ↑↓ · back esc           │                │
+                 └──────────────────────────────────────────────────────────────────────────┘                │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane  claude: working  drag to copy · right-click a workspace · Ctrl+B for k…  ? keys

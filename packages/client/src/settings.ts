@@ -15,9 +15,9 @@
  *
  * ## Only sections that do something
  *
- * herdr's dialog has five tabs: theme, indicators, sound, toasts, integrations. Two of
- * those correspond to features this build has. Drawing the other three as empty tabs
- * would be a menu that lies about what the program can do, so there are two.
+ * herdr's dialog has five tabs: theme, indicators, sound, toasts, integrations. This
+ * one draws the four that correspond to features this build has; an empty tab would be
+ * a menu that lies about what the program can do. (`keys` is ours, not herdr's.)
  */
 
 import { THEMES, type ThemeDefinition } from '@leap-chorus/core'
@@ -40,11 +40,26 @@ const SOUND_ROWS = [
   { key: 'agentDone', path: 'sound.agent-done', label: 'ring when an agent finishes' }
 ] as const satisfies readonly { key: 'agentDone' | 'agentBlocked'; path: string; label: string }[]
 
-export type SettingsSection = 'keys' | 'theme' | 'sound' | 'integrations'
+/**
+ * The toasts section: herdr's `ui.toast.delivery`, one row per value.
+ *
+ * Off by default, as in herdr — so the in-app card has to be findable somewhere other
+ * than the config file, and this is that place.
+ */
+export type ToastDelivery = 'off' | 'herdr' | 'terminal' | 'system'
+const TOAST_ROWS = [
+  { value: 'off', label: 'off' },
+  { value: 'herdr', label: 'in-app card' },
+  { value: 'terminal', label: 'terminal notification' },
+  { value: 'system', label: 'system notification' }
+] as const satisfies readonly { value: ToastDelivery; label: string }[]
+const TOAST_CAPTION = 'when an agent in another pane needs you or finishes'
+
+export type SettingsSection = 'keys' | 'theme' | 'toasts' | 'sound' | 'integrations'
 
 // `keys` first, and it is the section the dialog opens on: the most likely reason
 // someone found this dialog at all is that they do not know the keys yet.
-export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['keys', 'theme', 'sound', 'integrations']
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = ['keys', 'theme', 'toasts', 'sound', 'integrations']
 
 /**
  * Spell a chord the way a keyboard is labelled.
@@ -75,6 +90,7 @@ export type SettingsOutcome =
   | { readonly kind: 'install-integration'; readonly agent: string }
   | { readonly kind: 'set-claude-mods'; readonly workspaceId: string; readonly enabled: boolean }
   | { readonly kind: 'toggle-sound'; readonly path: string; readonly value: boolean }
+  | { readonly kind: 'set-toast-delivery'; readonly value: ToastDelivery }
 
 export class SettingsDialog {
   section: SettingsSection = 'keys'
@@ -87,6 +103,8 @@ export class SettingsDialog {
   claudeModsError: string | null = null
   /** The live sound settings, so the dialog shows what is actually in force. */
   sound: { agentDone: boolean; agentBlocked: boolean } = { agentDone: true, agentBlocked: true }
+  /** The live `ui.toast.delivery`. */
+  toastDelivery: ToastDelivery = 'off'
 
   /** The bindings to list, resolved by the app from the live config. */
   readonly keys: readonly { readonly chord: string; readonly summary: string }[]
@@ -102,6 +120,7 @@ export class SettingsDialog {
     if (this.section === 'theme') return THEMES.length
     if (this.section === 'keys') return this.keys.length
     if (this.section === 'sound') return SOUND_ROWS.length
+    if (this.section === 'toasts') return TOAST_ROWS.length
     return this.integrations.length + (this.hasClaudeMods ? 1 : 0)
   }
 
@@ -145,6 +164,10 @@ export class SettingsDialog {
       if (this.section === 'theme') {
         const theme = THEMES[this.cursor]
         return theme === undefined ? { kind: 'none' } : { kind: 'apply-theme', theme: theme.name }
+      }
+      if (this.section === 'toasts') {
+        const row = TOAST_ROWS[this.cursor]
+        return row === undefined ? { kind: 'none' } : { kind: 'set-toast-delivery', value: row.value }
       }
       if (this.section === 'sound') {
         const row = SOUND_ROWS[this.cursor]
@@ -231,6 +254,23 @@ export class SettingsDialog {
         )
         y += 1
       }
+    } else if (this.section === 'toasts') {
+      for (const [index, row] of TOAST_ROWS.entries()) {
+        if (y >= limit) break
+        // `(•)` / `( )`: one of these is in force, never several, so radio not checkbox.
+        const mark = row.value === this.toastDelivery ? '(•)' : '( )'
+        buffer.writeString(
+          inner.x,
+          y,
+          truncate(`${index === this.cursor ? '▸ ' : '  '}${mark} ${row.label}`, inner.width).padEnd(inner.width, ' '),
+          rowStyle(index === this.cursor),
+          area.x + area.width
+        )
+        y += 1
+      }
+      if (y < limit) {
+        buffer.writeString(inner.x, y + 1, truncate(TOAST_CAPTION, inner.width), palette.idleBorder, area.x + area.width)
+      }
     } else if (this.section === 'sound') {
       for (const [index, row] of SOUND_ROWS.entries()) {
         if (y >= limit) break
@@ -304,6 +344,8 @@ export class SettingsDialog {
         ? 'tab section · esc close'
         : this.section === 'sound'
           ? '↑↓ select · tab section · ↵ toggle · esc close'
+        : this.section === 'toasts'
+          ? '↑↓ select · tab section · ↵ choose · esc close'
         : this.section === 'theme'
           ? '↑↓ select · tab section · ↵ apply · esc close'
           : '↑↓ select · tab section · ↵ toggle/install · esc close'

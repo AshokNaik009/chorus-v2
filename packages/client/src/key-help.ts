@@ -24,7 +24,12 @@ function labelsFor(keymap: ResolvedKeymap, action: string): string {
   const command = HERDR_KEY_ACTIONS[action]?.command ?? null
   const field = `keys.${action}`
   const fromField = keymap.entries.filter((entry) => entry.field === field)
-  const entries = fromField.length > 0 ? fromField : command === null ? [] : keymap.entries.filter((entry) => entry.command === command && entry.field.startsWith('keys.'))
+  const base = fromField.length > 0 ? fromField : command === null ? [] : keymap.entries.filter((entry) => entry.command === command && entry.field.startsWith('keys.'))
+  // `keys.preset = "simple"`'s one-press shortcuts sit beside the action's own keys.
+  const simple = command === null || fromField.length === 0
+    ? []
+    : keymap.entries.filter((entry) => entry.field === 'keys.preset.simple' && (entry.command === command || entry.command.startsWith(`${command}:`)))
+  const entries = [...base, ...simple]
   if (entries.length === 0) return 'unset'
   const labels = entries.map((entry) => (entry.field.startsWith('keys.bindings') || entry.field === 'keys.preset' ? `prefix+${entry.label}` : entry.label))
   return indexedRuns([...new Set(labels)]).join(' / ')
@@ -158,6 +163,12 @@ export function keyHelpGroups(
     own.push([bound.map((entry) => (entry.dispatch === 'prefix' ? `prefix+${entry.label}` : entry.label)).join(' / '), label])
   }
   if (own.length > 0) groups.push(['herdr-ts', own])
+  if (keymap.entries.some((entry) => entry.field === 'keys.preset.simple')) {
+    groups.push(['simple keys', [
+      ['ctrl+alt+r/c/g/w, alt+1..9', 'taken before the pane sees them'],
+      ['"C-A-r" = ""', 'under [keys.direct-bindings]: give one back']
+    ]])
+  }
   if (customCommands.length > 0) groups.push(['custom', customCommands.map((custom) => [custom.label, custom.description ?? 'custom command'] as const)])
   return groups
 }

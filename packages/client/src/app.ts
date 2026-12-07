@@ -130,6 +130,7 @@ import { copyToClipboard, writeClipboard } from './clipboard.js'
 import { offsetFromThumbTop, renderPaneScrollbar, reservesGutter, scrollbarThumb, wordBoundsAt, type ScrollMetrics } from './pane-scrollbar.js'
 import { WorktreeCreateDialog, WorktreeOpenDialog, WorktreeRemoveDialog, type AnyWorktreeDialog, type WorktreeOutcome } from './worktree-dialogs.js'
 import type { HerdrWorktreeParams, HerdrWorktreeResult } from '@leap-chorus/protocol'
+import { optionComposedHint, SIMPLE_KEYS_NOTICE } from './simple-keys.js'
 import { CLIPBOARD_TOAST_MS, NotificationToasts, renderClipboardToast, renderNotificationCard } from './toasts.js'
 import { CopyMode, type CopyHost, type CopyMetrics } from './copy-mode.js'
 import { KeyHelp, keyHelpGroups } from './key-help.js'
@@ -649,6 +650,13 @@ export class TuiApp {
     // herdr's `previous_pane_id`, for `last_pane`: the pane focused before this one.
     if (previous.focusedPaneId !== null && previous.focusedPaneId !== state.focusedPaneId) this.previousPaneId = previous.focusedPaneId
     this.ringForAgentChanges(previous, state)
+    if (this.config.keys.preset === 'simple' && !this.simpleNoticeShown && state.focusedPaneId !== null) {
+      const agent = paneById(state, state.focusedPaneId)?.agent
+      if (agent !== null && agent !== undefined) {
+        this.simpleNoticeShown = true
+        this.setStatus(SIMPLE_KEYS_NOTICE)
+      }
+    }
     this.updateWindowTitle()
     void this.refreshRepoSummaries()
     for (const [id, panels] of this.panePanels) {
@@ -1298,6 +1306,14 @@ export class TuiApp {
       this.prefixArmed = true
       this.requestRender()
       return
+    }
+    // The character still goes to the pane: it may well have been meant.
+    if (this.config.keys.preset === 'simple' && !this.optionHintShown && key.name === 'char' && key.char !== undefined) {
+      const hint = optionComposedHint(key.char, process.env, process.platform)
+      if (hint !== null) {
+        this.optionHintShown = true
+        this.setStatus(hint)
+      }
     }
     this.sendKeyToFocused(key)
   }
@@ -1985,6 +2001,17 @@ export class TuiApp {
         if (result?.config !== undefined) {
           this.applyConfig(result.config, [], [])
           if (this.settings !== null) this.settings.sound = { ...result.config.sound }
+        }
+        this.requestRender()
+        return
+      }
+      case 'set-toast-delivery': {
+        const result = (await this.call('config.set', { path: 'ui.toast.delivery', value: outcome.value })) as {
+          config?: Config
+        } | null
+        if (result?.config !== undefined) {
+          this.applyConfig(result.config, [], [])
+          if (this.settings !== null) this.settings.toastDelivery = result.config.toast.delivery
         }
         this.requestRender()
         return
@@ -2779,6 +2806,9 @@ export class TuiApp {
   private toastTimer: NodeJS.Timeout | null = null
   /** The pane focused before the current one (herdr's `last_pane`). */
   private previousPaneId: string | null = null
+  /** `keys.preset = "simple"`: each of its status-line explanations is said once a session. */
+  private optionHintShown = false
+  private simpleNoticeShown = false
   /** `command.manifest`'s answer, refetched after a config change. */
   private commandManifest: readonly { command_id: string; index: number }[] | null = null
 
@@ -4396,6 +4426,7 @@ export class TuiApp {
       case 'client.settings': {
         const dialog = new SettingsDialog(this.config.themeName, this.keyReference())
         dialog.sound = { ...this.config.sound }
+        dialog.toastDelivery = this.config.toast.delivery
         this.settings = dialog
         if (workspace !== null) {
           dialog.claudeModsWorkspaceId = workspace.workspaceId

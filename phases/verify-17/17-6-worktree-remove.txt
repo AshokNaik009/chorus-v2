@@ -23,9 +23,9 @@ checkout removed from git: true
        │ / filter worktrees                                                                2 checkouts│      │
        │──────────────────────────────────────────────────────────────────────────────────────────────│      │
        │ main                                                                                     open│      │
-       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgSk/demo                   │      │
+       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-n6Ivtw/demo                   │      │
        │ feat/x                                                                                   open│      │
-       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgSk/wt/demo/feat-x         │      │
+       │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-n6Ivtw/wt/demo/feat-x         │      │
        │                                                                                              │      │
        │                                                                                              │      │
        │                                     ↵ open     esc cancel                                    │      │
@@ -53,7 +53,7 @@ checkout removed from git: true
                    ┌──────────────────────────────────────────────────────────────────────┐                  │
                    │ delete worktree checkout?                                            │                  │
                    │ This removes the checkout folder:                                    │                  │
-                   │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-29kgS…│                  │
+                   │ /private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wr-n6Ivt…│                  │
                    │ The branch is not deleted. The Herdr workspace will close.           │                  │
                    │                                                                      │                  │
                    │                                                                      │                  │

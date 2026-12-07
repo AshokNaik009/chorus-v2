@@ -1,0 +1,43 @@
+PASS 17-10-simple-direct-keys
+expected: simple preset: ctrl+alt+r/g/w/c open RESIZE / Go To / NAVIGATE / COPY with no prefix; alt+1 focuses tab 1
+
+--- evidence ---
+ctrl+alt+r → RESIZE: true
+ctrl+alt+g → Go To: true
+ctrl+alt+w → NAVIGATE: true
+ctrl+alt+c → COPY: true
+{"id":"cli:request","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","number":2,"label":"2","focused":false,"pane_count":1,"agent_status":"unknown"},"root_pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-3198618fed03","focused":false,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
+before alt+1: {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-3198618fed03","focused":true,"revision":3,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
+after alt+1:  {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"s-5dcabc4f8bf2","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
+
+--- screen ---
+ spaces                ⌕ find  1  2  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+▌       2                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
