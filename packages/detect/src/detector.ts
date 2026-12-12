@@ -33,7 +33,7 @@
  * comes from there.
  */
 
-import { identifyAgent, identifyAgentInCommand, type PaneAgentStatus } from './agents.js'
+import { identifyAgentInCommand, type PaneAgentStatus } from './agents.js'
 import { detect, explain, type AgentState, type DetectionExplain } from './manifest.js'
 import { detectionInput } from './regions.js'
 import { foregroundCandidates, type ProcessIndex, ProcessTable } from './process-table.js'
@@ -204,7 +204,7 @@ export class AgentDetector {
     for (const command of foregroundCandidates(index, input.shellPid)) {
       // The whole command line, not just argv[0]: `node .../claude-code/cli.js` is how
       // several of these actually run.
-      const agent = identifyAgent(command.split(/\s+/u)[0] ?? '') ?? identifyAgentInCommand(command)
+      const agent = identifyAgentInCommand(command)
       if (agent !== null) return agent.id
     }
     return null

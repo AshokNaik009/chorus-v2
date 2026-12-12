@@ -41,7 +41,8 @@ describe('every bundled manifest', () => {
   })
 
   it('declares an agent for every manifest and a manifest for every agent', () => {
-    expect([...BUNDLED_MANIFEST_IDS].sort()).toEqual(AGENTS.map((agent) => agent.id).sort())
+    // Hook-only agents (herdr's omp and mastracode) report their own state and bundle no manifest.
+    expect([...BUNDLED_MANIFEST_IDS].sort()).toEqual(AGENTS.filter((agent) => agent.hookOnly !== true).map((agent) => agent.id).sort())
   })
 
   it('carries a version and an engine floor this engine satisfies', () => {
