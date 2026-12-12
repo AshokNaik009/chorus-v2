@@ -660,6 +660,14 @@ export class AgentBook {
     return restored
   }
 
+  /** A duplicate of a session another pane resumes: herdr restores no session onto it. */
+  clearSaved(pane: PaneRecord): void {
+    const entry = this.entryFor(pane)
+    if (entry === undefined) return
+    entry.session = null
+    entry.resume = null
+  }
+
   /** herdr's `reconcile_managed_agent_at`, over our detection. */
   private reconcileManaged(pane: PaneRecord, entry: PaneEntry, now: number): boolean {
     const managed = entry.managed

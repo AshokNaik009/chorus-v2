@@ -819,8 +819,8 @@ const FIELDS: readonly FieldSpec[] = [
   ...SOUND_AGENT_KEYS.map((agent) => f(`ui.sound.agents.${agent}`, E(['default', 'on', 'off']), ['sound', 'agents', agent])),
 
   // ---- herdr: [session], [worktrees], [remote], [advanced], [experimental] -----------
-  f('session.resume_agents_on_restore', B, ['session', 'resumeAgentsOnRestore'], { parsed: 'phase 19: agents are not resumed on restore yet' }),
-  f('session.startup_per_agent_delay_ms', I(0, 4_294_967_295), ['session', 'startupPerAgentDelayMs'], { parsed: 'phase 19: agents are not resumed on restore yet' }),
+  f('session.resume_agents_on_restore', B, ['session', 'resumeAgentsOnRestore']),
+  f('session.startup_per_agent_delay_ms', I(0, 4_294_967_295), ['session', 'startupPerAgentDelayMs']),
   f('worktrees.directory', S, ['worktreesDirectory']),
   f('remote.manage_ssh_config', B, ['remoteManageSshConfig'], { parsed: 'excluded: remote' }),
   f('advanced.scrollback_limit_bytes', I(0, Number.MAX_SAFE_INTEGER), ['scrollbackLimitBytes'], { aliases: ['advanced.scrollback_lines'] }),

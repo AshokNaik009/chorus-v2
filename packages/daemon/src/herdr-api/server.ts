@@ -16,7 +16,8 @@ import { createFrameDecoder, encodeFrame } from '@leap-chorus/protocol'
 import { RequestError } from '../rpc/params.js'
 import { METHODS, type HerdrContext, type HerdrHost } from './methods.js'
 import { bindPublicIds } from './ids.js'
-import { AgentBook } from './agents.js'
+import { AgentBook, DEFAULT_AGENT_START_TIMEOUT_MS, type PersistedAgentPane } from './agents.js'
+import { planResumes, runResumes } from './agent-resume.js'
 import { bookEvents, EventHub } from './events.js'
 import { areaOf } from './layout.js'
 import { Snapshot } from './shapes.js'
@@ -50,7 +51,8 @@ export class HerdrApiServer {
     // its session; ours ride in the session file as the `herdrAgents` section.
     const runtime = host.model.runtime
     const saved = runtime.persistedSection('herdrAgents', () => this.agents.serialize(runtime.snapshot()))
-    this.agents.restore(saved, runtime.snapshot())
+    const restored = this.agents.restore(saved, runtime.snapshot())
+    this.resumeRestored(restored)
     this.savedBook = JSON.stringify(this.agents.serialize(runtime.snapshot()))
     // Codex's prompt-ready signal is on its screen (`codexPromptReady`).
     this.agents.screenOf = (pane) => runtime.detectionInputFor(pane.paneId)?.screen ?? null
@@ -65,6 +67,50 @@ export class HerdrApiServer {
 
   private snapshot(): Snapshot {
     return new Snapshot(this.context.model.runtime.snapshot(), this.agents)
+  }
+
+  /** Cancels the agent resumes that have not started yet. */
+  private cancelResumes: (() => void) | null = null
+
+  /**
+   * herdr's restore pass for agents: each restored pane whose saved session or resume
+   * command yields a plan gets that command typed into its new shell, one session per
+   * pane, `session.startup_per_agent_delay_ms` apart. A saved name comes back with the
+   * managed launch that resumes it.
+   */
+  private resumeRestored(restored: ReadonlyMap<string, PersistedAgentPane>): void {
+    const config = this.context.sessionConfig?.()
+    if (config === undefined || !config.resumeAgentsOnRestore || restored.size === 0) return
+    const runtime = this.context.model.runtime
+    const state = runtime.snapshot()
+    // herdr restores in workspace, tab, pane order; the first pane per session wins.
+    const ordered = new Snapshot(state, this.agents).workspaces()
+      .flatMap((workspace) => new Snapshot(state, this.agents).panesOf(workspace.workspaceId))
+      .flatMap((pane) => {
+        const savedPane = restored.get(pane.paneId)
+        return savedPane === undefined ? [] : [{ paneId: pane.paneId, cwd: pane.cwd, saved: savedPane }]
+      })
+    const { starts, duplicates } = planResumes(ordered)
+    for (const paneId of duplicates) {
+      const pane = state.panes.find((candidate) => candidate.paneId === paneId)
+      if (pane !== undefined) this.agents.clearSaved(pane)
+    }
+    this.cancelResumes = runResumes(
+      starts,
+      config.startupPerAgentDelayMs,
+      (paneId) => runtime.snapshot().panes.find((candidate) => candidate.paneId === paneId)?.cwd ?? null,
+      (entry, command) => {
+        const pane = runtime.snapshot().panes.find((candidate) => candidate.paneId === entry.paneId)
+        const live = pane === undefined || pane.sessionId === null ? undefined : this.context.model.sessions.get(pane.sessionId)
+        if (pane === undefined || live === undefined || !live.alive) return
+        // As herdr does: the command and Enter, into the shell that was just started.
+        live.write(Buffer.from(`${command}\r`, 'utf8'))
+        if (entry.managed !== null) {
+          this.agents.beginManaged(pane, entry.managed.name, entry.managed.kind, DEFAULT_AGENT_START_TIMEOUT_MS)
+          this.notify({ panes: [pane.paneId] })
+        }
+      }
+    )
   }
 
   /** The book's saved part as last written, to ask for a write only when it changes. */
@@ -125,6 +171,7 @@ export class HerdrApiServer {
   }
 
   async close(): Promise<void> {
+    this.cancelResumes?.()
     this.agents.dispose()
     if (this.outputTimer !== null) clearTimeout(this.outputTimer)
     for (const socket of this.sockets) socket.destroy()

@@ -1,0 +1,7 @@
+PASS 19-1-resume-off-and-dedupe
+expected: with resume_agents_on_restore = false a restart types nothing and keeps the saved sessions; with it on, a session two panes both reported is resumed in the first pane only
+
+--- evidence ---
+resume_agents_on_restore = false: launches after the restart []; panes with a saved session still in the file: 2
+resume_agents_on_restore = true: launches after the restart ["claude --resume sess-D"]
+w1:p1 agent "claude" (status idle); w1:p2 agent_status "done", agent_session undefined

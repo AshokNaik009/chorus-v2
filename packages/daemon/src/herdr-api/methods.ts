@@ -49,6 +49,8 @@ export interface HerdrHost {
   integrations(): IntegrationOptions
   /** herdr's `worktrees.directory`, expanded. */
   worktreeDirectory(): string
+  /** herdr's `[session]`: whether restored panes resume their agents, and how far apart. Absent means never. */
+  sessionConfig?(): { readonly resumeAgentsOnRestore: boolean; readonly startupPerAgentDelayMs: number }
   /** herdr's `ui.toast.delivery`; absent means `herdr`. */
   toastDelivery?(): 'off' | 'herdr' | 'terminal' | 'system'
   /** Send to the attached TUIs (herdr's client shells); how many received it. */

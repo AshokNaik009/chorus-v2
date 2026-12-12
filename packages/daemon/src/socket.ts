@@ -342,6 +342,7 @@ export class DaemonServer {
           plugins: () => daemon.pluginContext(),
           integrations: () => daemon.integrationOptions(),
           worktreeDirectory: () => daemon.worktreeDirectory(),
+          sessionConfig: () => daemon.loadedConfig.config.session,
           toastDelivery: () => daemon.configuredToastDelivery(),
           toShellClients: (event) => daemon.toShellClients(event),
           customCommands: () => daemon.customCommands(),

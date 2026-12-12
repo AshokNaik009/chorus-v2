@@ -42,6 +42,7 @@ import {
   validAgentName,
   type AgentSessionInfo
 } from './agents.js'
+import { resumeArgvError } from './agent-resume.js'
 import { resolvePaneId, resolveWorkspaceId } from './ids.js'
 import { encodeKeyCombos } from './keys.js'
 import { readPane, type HerdrContext } from './methods.js'
@@ -544,14 +545,8 @@ function resumeArgv(params: Params): string[] | null {
   if (raw === undefined || raw === null) return null
   if (!Array.isArray(raw) || raw.some((arg) => typeof arg !== 'string')) throw invalid('`resume_argv` must be an array of strings')
   const argv = raw as string[]
-  const fail = (message: string) => new RequestError('invalid_resume_argv', message)
-  const command = argv[0]
-  if (command === undefined) throw fail('resume_argv must not be empty')
-  if (argv.length > 64) throw fail('resume_argv allows at most 64 arguments')
-  if (argv.reduce((sum, arg) => sum + Buffer.byteLength(arg), 0) > 8192) throw fail('resume_argv allows at most 8192 bytes')
-  if (argv.some((arg) => /\p{Cc}/u.test(arg))) throw fail('resume_argv must not contain control characters')
-  if (argv.some((arg) => arg.includes("'"))) throw fail('resume_argv must not contain apostrophes')
-  if (command.startsWith('-') || !/^[A-Za-z0-9_.-]+$/u.test(command)) throw fail('resume_argv must start with a plain command name, not a path')
+  const error = resumeArgvError(argv)
+  if (error !== null) throw new RequestError('invalid_resume_argv', error)
   return argv
 }
 

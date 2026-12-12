@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 175 | 205 | 85% | 6 | 30 |
-| **All** | **396** | **427** | **93%** | | |
+| Config keys | 177 | 205 | 86% | 6 | 28 |
+| **All** | **398** | **427** | **93%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -485,8 +485,8 @@ load as aliases of the herdr key they match (noted on its row).
 | Sound | `ui.sound.agents.letta` | **done** |  |
 | Sound | `ui.sound.agents.maki` | **done** |  |
 | Sound | `ui.sound.agents.muse` | **done** |  |
-| Session | `session.resume_agents_on_restore` | parsed | phase 19: agents are not resumed on restore yet |
-| Session | `session.startup_per_agent_delay_ms` | parsed | phase 19: agents are not resumed on restore yet |
+| Session | `session.resume_agents_on_restore` | **done** |  |
+| Session | `session.startup_per_agent_delay_ms` | **done** |  |
 | Worktrees | `worktrees.directory` | **done** |  |
 | Remote | `remote.manage_ssh_config` | excluded | remote (phase 6, out of target) |
 | Advanced | `advanced.scrollback_limit_bytes` | **done** | alias: `advanced.scrollback_lines` |

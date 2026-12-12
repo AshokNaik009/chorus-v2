@@ -1,0 +1,43 @@
+PASS 19-1-agents-resume-on-restart
+expected: after a restart the claude pane runs the resume command its hook reported, the codex pane runs herdr's plan for its session (codex resume <id>) one delay later, the name 'reviewer' is back on its pane, and the plain shell is left alone
+
+--- evidence ---
+agent start reviewer --kind claude → exit 0
+before the restart: launches ["claude","codex"]
+before the restart: w1:p2 agent_session {"source":"herdr:codex","agent":"codex","kind":"id","value":"thread-B"}
+--- herdrAgents in the session file ---
+{
+  "p-730f625a8c": {
+    "agentName": "reviewer",
+    "managedAgentKind": "claude",
+    "agentSession": {
+      "source": "herdr:claude",
+      "agent": "claude",
+      "kind": "id",
+      "value": "sess-A"
+    },
+    "agentResume": {
+      "source": "herdr:claude",
+      "agent": "claude",
+      "argv": [
+        "claude",
+        "--resume",
+        "sess-A",
+        "--model",
+        "opus 5"
+      ]
+    }
+  },
+  "p-580b0120dc": {
+    "agentSession": {
+      "source": "herdr:codex",
+      "agent": "codex",
+      "kind": "id",
+      "value": "thread-B"
+    }
+  }
+}
+after the restart: launches ["claude --resume sess-A --model opus 5","codex resume thread-B"]
+seconds between the two resumes: 1.51 (startup_per_agent_delay_ms = 1500)
+agent get reviewer → name "reviewer", agent "claude", pane w1:p1, launch_pending false
+w1:p2: agent "codex", agent_session "thread-B"; w1:p3 (plain shell): agent null
