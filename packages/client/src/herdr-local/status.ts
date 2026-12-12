@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { configSearchPaths, parseToml } from '@leap-chorus/config-loader'
-import { resolveDaemonEntry, resolveDataRoot } from '@leap-chorus/daemon'
+import { agentDetectionStateRoot, catalogUrl, checkAndUpdate, resolveDaemonEntry, resolveDataRoot } from '@leap-chorus/daemon'
 import { HERDR_COMPAT_PROTOCOL, HERDR_COMPAT_VERSION } from '@leap-chorus/protocol'
 import { isServerNotRunning, sendHerdrRequest, type HerdrCliContext } from '../herdr-cli.js'
 import { assetPath, err, isHelp, out, printResponse } from './common.js'
@@ -357,18 +357,49 @@ export async function server(args: readonly string[], context: HerdrCliContext):
 }
 
 /**
- * herdr's `server update-agent-manifests`: fetch remote manifests, reload, print the
- * status. There is no remote manifest feed here (phase 18), so the fetch step fails the
- * way herdr's does when it cannot update.
+ * herdr's `server update-agent-manifests` (`update_agent_manifest_status`): this process
+ * fetches the catalog and caches newer manifests, then asks the server to reload them
+ * and prints its status. A fetch that fails outright is herdr's
+ * `agent_manifest_update_failed`.
  */
-export async function updateAgentManifests(args: readonly string[]): Promise<number> {
+export async function updateAgentManifests(args: readonly string[], context: HerdrCliContext): Promise<number> {
   const json = args.length === 1 && args[0] === '--json'
   if (args.length > 0 && !json) {
     err('usage: herdr server update-agent-manifests [--json]\n')
     return 2
   }
-  const message = 'remote agent manifest updates are not available in this host'
-  if (json) return printResponse({ id: 'cli:server:update-agent-manifests', error: { code: 'agent_manifest_update_failed', message } })
-  err(`failed to update agent detection manifests: ${message}\n`)
-  return 1
+  try {
+    await checkAndUpdate({ stateRoot: agentDetectionStateRoot(context.dataRoot ?? resolveDataRoot(context.env)), url: catalogUrl(context.env) })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (json) return printResponse({ id: 'cli:server:update-agent-manifests', error: { code: 'agent_manifest_update_failed', message } })
+    err(`failed to update agent detection manifests: ${message}\n`)
+    return 1
+  }
+  const reload = (await sendHerdrRequest(context.socket, { id: 'cli:server:reload-agent-manifests', method: 'server.reload_agent_manifests', params: {} }, 10_000)) as { error?: unknown }
+  if (reload.error !== undefined) return printResponse(reload)
+  const response = (await sendHerdrRequest(context.socket, { id: 'cli:server:agent-manifests', method: 'server.agent_manifests', params: {} }, 10_000)) as { result?: Record<string, unknown>; error?: unknown }
+  if (json || response.error !== undefined || response.result === undefined) return printResponse(response)
+  out(agentManifestStatusText(response.result))
+  return 0
+}
+
+/** herdr's `print_agent_manifest_status`. */
+export function agentManifestStatusText(result: Record<string, unknown>): string {
+  const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
+  const lines = [
+    `last check: ${typeof result['last_check_unix'] === 'number' ? String(result['last_check_unix']) : 'never'}`,
+    `result: ${str(result['last_result'], 'not checked')}`,
+    ''
+  ]
+  const manifests = Array.isArray(result['manifests']) ? (result['manifests'] as Record<string, unknown>[]) : []
+  for (const manifest of manifests) {
+    const shadowing = manifest['local_override_shadowing_remote'] === true
+    const marker = shadowing ? '!' : typeof manifest['remote_update_error'] === 'string' ? 'x' : ' '
+    lines.push(`${marker} ${str(manifest['agent'], '-').padEnd(9)} ${str(manifest['source_kind'], '-').padEnd(14)} active ${str(manifest['active_version'], '-').padEnd(14)} remote ${str(manifest['cached_remote_version'], '-').padEnd(14)} ${str(manifest['remote_update_result'], 'not checked')}`)
+    if (typeof manifest['remote_update_error'] === 'string') lines.push(`  ${manifest['remote_update_error']}`)
+    else if (shadowing) lines.push('  local override shadows cached remote rules')
+    else if (typeof manifest['warning'] === 'string') lines.push(`  ${manifest['warning']}`)
+  }
+  return `${lines.join('\n')}\n`
 }

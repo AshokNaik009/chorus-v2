@@ -1,0 +1,55 @@
+PASS 18-2-update-agent-manifests
+expected: the CLI fetches the catalog: the newer codex manifest becomes the active (remote) one, a claude manifest needing engine 99 is refused with the reason and bundled stays, an unknown agent is skipped, a second run reports current
+
+--- evidence ---
+--- before (herdr server agent-manifests) ---
+last check: never
+result: not checked
+
+  agy       bundled        active 2026.10.05.1   remote -              not checked
+  amp       bundled        active 2026.07.09.1   remote -              not checked
+  claude    bundled        active 2026.10.11.1   remote -              not checked
+--- herdr server update-agent-manifests → exit 0 ---
+last check: 1797062443
+result: checked
+
+  agy       bundled        active 2026.10.05.1   remote -              not checked
+  amp       bundled        active 2026.07.09.1   remote -              not checked
+x claude    bundled        active 2026.10.11.1   remote -              failed
+  manifest requires engine 99, current engine is 3
+  cline     bundled        active 2026.09.11.1   remote -              not checked
+  codex     remote         active 2099.01.01.1   remote 2099.01.01.1   updated
+  copilot   bundled        active 2026.08.29.1   remote -              not checked
+  cursor    bundled        active 2026.08.03.1   remote -              not checked
+  devin     bundled        active 2026.06.15.1   remote -              not checked
+  droid     bundled        active 2026.06.10.1   remote -              not checked
+  gemini    bundled        active 2026.06.10.1   remote -              not checked
+  grok      bundled        active 2026.10.05.1   remote -              not checked
+  hermes    bundled        active 2026.07.24.1   remote -              not checked
+  kilo      bundled        active 2026.06.10.1   remote -              not checked
+  kimi      bundled        active 2026.06.10.1   remote -              not checked
+  kiro      bundled        active 2026.09.19.1   remote -              not checked
+  letta     bundled        active 2026.08.24.1   remote -              not checked
+  maki      bundled        active 2026.07.09.2   remote -              not checked
+  muse      bundled        active 2026.08.26.1   remote -              not checked
+  opencode  bundled        active 2026.06.10.1   remote -              not checked
+  pi        bundled        active 2026.10.01.1   remote -              not checked
+  qodercli  bundled        active 2026.06.10.1   remote -              not checked
+  qwen      bundled        active 2026.08.14.1   remote -              not checked
+codex: {"agent":"codex","source":"remote:<tmp>/v18-XXXXXX/agent-detection/remote/codex.toml","source_kind":"remote","active_version":"2099.01.01.1","cached_remote_version":"2099.01.01.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797062443,"remote_update_result":"updated"}
+claude: {"agent":"claude","source":"bundled","source_kind":"bundled","active_version":"2026.10.11.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797062443,"remote_update_result":"failed","remote_update_error":"manifest requires engine 99, current engine is 3"}
+--- <data root>/agent-detection/status.toml ---
+last_check_unix = 1797062443
+last_result = "checked"
+
+[agents.claude]
+last_checked_unix = 1797062443
+last_result = "failed"
+last_error = "manifest requires engine 99, current engine is 3"
+
+[agents.codex]
+cached_version = "2099.01.01.1"
+attempted_version = "2099.01.01.1"
+last_checked_unix = 1797062443
+last_result = "updated"
+second update → exit 0; codex remote_update_result: current

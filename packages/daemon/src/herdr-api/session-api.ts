@@ -14,14 +14,15 @@
  *   `stale_release_notes`).
  * - `notification.show` has no `[ui.toast]` delivery setting yet, so it always goes to
  *   the attached TUIs; they show it on the status line (no toast surface until phase 17).
- * - `server.agent_manifests` reports bundled and local-override manifests; there is no
- *   remote manifest feed, so the remote fields are absent (phase 18).
+ * - `server.agent_manifests` reports the manifest in force per agent (bundled, cached
+ *   remote, local override) and the remote feed's last check, as herdr's does.
  * - `integration.*` installs the two agents our installer knows (claude, opencode),
  *   with hooks under the data root rather than herdr's per-agent directories; the other
  *   fifteen targets answer `integration_install_failed` (phase 18).
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { HERDR_COMPAT_PROTOCOL } from '@leap-chorus/protocol'
+import { loadStatus, type ManifestUpdateStatus } from '@leap-chorus/detect'
 import { INTEGRATION_ASSET_VERSION, assetFor, installedVersionOf } from '../integration/assets.js'
 import { hookPathFor, installIntegrations, settingsPathFor, uninstallIntegration } from '../integration/install.js'
 import * as model from '../rpc/session-model.js'
@@ -240,31 +241,50 @@ export function releaseNotesDismiss(_: HerdrContext, params: Params): Result {
 
 // ---- agent manifests --------------------------------------------------------------------------
 
-/** herdr's `AgentManifestInfo`, from our registry (bundled or a local override). */
-function manifestInfos(context: HerdrContext): Record<string, unknown>[] {
+/** herdr's `AgentManifestInfo` (`agent_manifest_infos`): the source in force and the remote feed's state. */
+function manifestInfos(context: HerdrContext, status: ManifestUpdateStatus): Record<string, unknown>[] {
   const registry = context.model.runtime.detector.registry
   return registry.ids.flatMap((agent) => {
     const loaded = registry.get(agent)
     if (loaded === null) return []
     const version = loaded.compiled.manifest.version
+    const remote = status.agents[agent]
     return [{
       agent,
-      source: loaded.source === 'bundled' ? 'bundled' : (loaded.path ?? 'local override'),
-      source_kind: loaded.source === 'bundled' ? 'bundled' : 'local override',
+      // herdr's `ManifestSource::label` / `kind`.
+      source: loaded.source === 'bundled' ? 'bundled' : loaded.source === 'remote' ? `remote:${loaded.path ?? ''}` : (loaded.path ?? 'local override'),
+      source_kind: loaded.source === 'bundled' ? 'bundled' : loaded.source === 'remote' ? 'remote' : 'local override',
       ...(version === null ? {} : { active_version: version }),
-      local_override_shadowing_remote: false,
+      ...(loaded.cachedRemoteVersion === null ? {} : { cached_remote_version: loaded.cachedRemoteVersion }),
+      local_override_shadowing_remote: loaded.localOverrideShadowingRemote,
+      ...(remote === undefined ? {} : {
+        ...(remote.lastCheckedUnix === null ? {} : { remote_last_checked_unix: remote.lastCheckedUnix }),
+        remote_update_result: remote.lastResult,
+        ...(remote.lastError === null ? {} : { remote_update_error: remote.lastError })
+      }),
       ...(loaded.warning === null ? {} : { warning: loaded.warning })
     }]
   })
 }
 
+function manifestStatus(context: HerdrContext): ManifestUpdateStatus {
+  const root = context.model.runtime.detector.registry.remoteStateRoot
+  return root === null ? { lastCheckUnix: null, lastResult: null, agents: {} } : loadStatus(root)
+}
+
 export function agentManifests(context: HerdrContext): Result {
-  return { type: 'agent_manifest_status', manifests: manifestInfos(context) }
+  const status = manifestStatus(context)
+  return {
+    type: 'agent_manifest_status',
+    ...(status.lastCheckUnix === null ? {} : { last_check_unix: status.lastCheckUnix }),
+    ...(status.lastResult === null ? {} : { last_result: status.lastResult }),
+    manifests: manifestInfos(context, status)
+  }
 }
 
 export function reloadAgentManifests(context: HerdrContext): Result {
   context.model.runtime.detector.registry.reload()
-  return { type: 'agent_manifest_reload', manifests: manifestInfos(context) }
+  return { type: 'agent_manifest_reload', manifests: manifestInfos(context, manifestStatus(context)) }
 }
 
 // ---- integrations ----------------------------------------------------------------------------

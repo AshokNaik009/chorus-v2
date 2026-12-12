@@ -1,0 +1,8 @@
+PASS 18-2-background-check
+expected: with the key unset the daemon makes no request; a reload that turns update.manifest_check on checks at once and activates the remote manifest; a daemon started with it on checks at startup
+
+--- evidence ---
+default config (update.manifest_check unset): catalog requests after 2.5 s = 0; codex source_kind bundled
+reload after writing [update] manifest_check = true: {"id":"cli:request","result":{"type":"config_reload","status":"applied","diagnostics":[]}}
+after the reload: catalog requests = 1; codex source_kind remote, active 2099.01.01.1
+manifest_check = true at startup: catalog requests during startup = 1; codex source_kind remote

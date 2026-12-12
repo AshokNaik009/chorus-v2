@@ -268,7 +268,7 @@ export function validateManifest(manifest: AgentManifest): void {
   }
   if (manifest.minEngineVersion !== null && manifest.minEngineVersion > MANIFEST_ENGINE_VERSION) {
     throw new ManifestError(
-      `manifest requires engine ${manifest.minEngineVersion}, this engine is ${MANIFEST_ENGINE_VERSION}`
+      `manifest requires engine ${manifest.minEngineVersion}, current engine is ${MANIFEST_ENGINE_VERSION}`
     )
   }
 

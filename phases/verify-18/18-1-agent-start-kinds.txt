@@ -1,0 +1,7 @@
+PASS 18-1-agent-start-kinds
+expected: agent start refuses an unknown kind and starts 'amp' (a kind that was unsupported before), which is then detected under its name
+
+--- evidence ---
+agent start --kind nonesuch → exit 1: {"id":"cli:agent:start","error":{"code":"unsupported_agent_kind","message":"unsupported interactive agent kind nonesuch"}}
+agent start reviewer --kind amp → exit 0: {"id":"cli:agent:start","result":{"type":"agent_started","agent":{"terminal_id":"s-8ef4ca4deefd","name":"reviewer","agent":"amp","title":null,"terminal_title":null,"display_agent":"amp","agent_status":"idle","screen_detection_skipped":false,"workspace_id":"w1","tab_id":"w1:t1","pane_id":"w1:p1","focused":true,"launch_pending":false,"interactive_ready":true,"state_change_seq":1,"cwd":"/var/folders/
+agent get reviewer → name "reviewer", agent "amp", launch_pending false

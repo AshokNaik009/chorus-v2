@@ -16,5 +16,5 @@ export {
   pluginUpdate
 } from './herdr-local/plugins.js'
 export { sessionAttach, sessionDataRoot, sessionDelete, sessionGroup, sessionList, sessionStop, validateSessionName } from './herdr-local/sessions.js'
-export { apiGroup, apiSchema, channelGroup, channelSet, channelShow, server, status, update, updateAgentManifests } from './herdr-local/status.js'
+export { agentManifestStatusText, apiGroup, apiSchema, channelGroup, channelSet, channelShow, server, status, update, updateAgentManifests } from './herdr-local/status.js'
 export { agentAttach, terminalAttach, terminalGroup, terminalSession, terminalSessionGroup } from './herdr-local/terminal.js'

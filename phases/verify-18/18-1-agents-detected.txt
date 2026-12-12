@@ -1,0 +1,8 @@
+PASS 18-1-agents-detected
+expected: processes named droid, gemini and kiro-cli are detected as herdr's droid, gemini and kiro; 22 manifests are loaded
+
+--- evidence ---
+pane w1:p2 running a process named 'droid': pane get reports agent = "droid" (expected "droid")
+pane w1:p3 running a process named 'gemini': pane get reports agent = "gemini" (expected "gemini")
+pane w1:p4 running a process named 'kiro-cli': pane get reports agent = "kiro" (expected "kiro")
+server agent-manifests lists 22 manifests: agy amp claude cline codex copilot cursor devin droid gemini grok hermes kilo kimi kiro letta maki muse opencode pi qodercli qwen

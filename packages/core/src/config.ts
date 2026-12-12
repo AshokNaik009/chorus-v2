@@ -394,6 +394,13 @@ export interface ServerConfig {
   readonly allowUnelevatedClients: boolean
 }
 
+/**
+ * herdr's `[update]` background checks. herdr defaults both to true; here they are off
+ * until asked for, because each is a recurring network request the user did not make:
+ * the manifest check fetches herdr.dev's published detection rules (and a fetched rule
+ * runs under a backtracking regex engine in the process that owns every PTY), and the
+ * version check asks this project's release feed.
+ */
 export interface UpdateConfig {
   readonly versionCheck: boolean
   readonly manifestCheck: boolean
@@ -563,7 +570,7 @@ export const DEFAULT_CONFIG: Config = {
   themeSelect: { autoSwitch: false, darkName: null, lightName: null, custom: {}, customLight: {}, customDark: {} },
   terminal: { shellMode: 'auto', newCwd: 'follow', kittyGraphics: null },
   server: { headlessCols: 120, headlessRows: 40, allowUnelevatedClients: false },
-  update: { versionCheck: true, manifestCheck: true },
+  update: { versionCheck: false, manifestCheck: false },
   toast: { delivery: 'off', delaySeconds: 1, herdrPosition: 'bottom-right', clipboardEnabled: true, clipboardPosition: 'bottom-center' },
   session: { resumeAgentsOnRestore: true, startupPerAgentDelayMs: 100 },
   worktreesDirectory: '~/.herdr/worktrees',
@@ -760,7 +767,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('terminal.kitty_graphics', OB, ['terminal', 'kittyGraphics'], { parsed: 'excluded: kitty graphics' }),
   f('update.channel', E(['stable', 'preview']), ['updateChannel']),
   f('update.version_check', B, ['update', 'versionCheck'], { parsed: 'phase 21: no background version check' }),
-  f('update.manifest_check', B, ['update', 'manifestCheck'], { parsed: 'phase 18: no remote agent-manifest feed' }),
+  f('update.manifest_check', B, ['update', 'manifestCheck']),
 
   // ---- herdr: [ui] -------------------------------------------------------------------
   f('ui.sidebar_width', I(8, 80), ['ui', 'sidebarWidth'], { aliases: ['ui.sidebar-width'] }),

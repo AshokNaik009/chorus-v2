@@ -33,7 +33,8 @@ import type { Config } from '@leap-chorus/core'
 import { DaemonError, errnoOf } from './errors.js'
 import { SessionRuntime, sessionFilePath } from './runtime.js'
 import * as model from './rpc/session-model.js'
-import type { AgentDetector } from '@leap-chorus/detect'
+import { AgentDetector, ManifestRegistry } from '@leap-chorus/detect'
+import { BackgroundUpdates, agentDetectionStateRoot } from './background-updates.js'
 
 import * as agents from './rpc/agents.js'
 import { claudeMods } from './rpc/claude-mods.js'
@@ -203,6 +204,8 @@ export class DaemonServer {
   private readonly fileActivity = new Map<string, readonly AgentFileActivity[]>()
   private unsubscribeSessions: (() => void) | null = null
   private closing = false
+  /** The background manifest and version checks; see `background-updates.ts`. */
+  private readonly background: BackgroundUpdates
 
   private constructor(
     readonly paths: DaemonPaths,
@@ -227,7 +230,8 @@ export class DaemonServer {
       scrollback: scrollbackLines(this.config.config),
       shellMode: this.config.config.terminal.shellMode,
       initialSize: headlessSize(this.config.config),
-      ...(options.detector === undefined ? {} : { detector: options.detector }),
+      // The cached remote manifests (`update.manifest_check`) live under the data root.
+      detector: options.detector ?? new AgentDetector({ registry: new ManifestRegistry({ remoteStateRoot: agentDetectionStateRoot(paths.dataRoot) }) }),
       ...detectIntervalOption(options),
       onChange: (revision) => {
         this.broadcastAll({ type: 'event', event: 'state.changed', revision })
@@ -236,6 +240,15 @@ export class DaemonServer {
     })
 
     this.runtime.applySettings({ newCwd: resolveNewCwd(this.config.config.terminal.newCwd) })
+
+    this.background = new BackgroundUpdates({
+      stateRoot: agentDetectionStateRoot(paths.dataRoot),
+      registry: this.runtime.detector.registry,
+      manifestCheck: () => this.config.config.update.manifestCheck,
+      // New rules are in force: classify every pane again now rather than at the next poll.
+      onManifestsActivated: () => void this.runtime.detectOnce().catch(() => undefined)
+    })
+    this.background.start()
 
     this.unsubscribeSessions = this.sessions.subscribe({
       output: (id, sequence) => {
@@ -863,6 +876,7 @@ export class DaemonServer {
    */
   private applySpawnSettings(): void {
     const config = this.config.config
+    this.background.configChanged()
     this.runtime.applySettings({
       shell: config.general.shell,
       shellMode: config.terminal.shellMode,
@@ -919,6 +933,7 @@ export class DaemonServer {
     this.clients.clear()
     this.unsubscribeSessions?.()
     this.unsubscribeSessions = null
+    this.background.dispose()
     // Write the model before the sessions go, so a restart finds the arrangement that
     // was on screen rather than one mid-teardown.
     this.runtime.dispose()

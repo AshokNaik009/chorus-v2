@@ -1,0 +1,7 @@
+PASS 18-2-update-fails-cleanly
+expected: an unreachable catalog exits 1 with herdr's message (agent_manifest_update_failed under --json) and leaves the bundled manifests in force
+
+--- evidence ---
+unreachable catalog → exit 1: failed to update agent detection manifests: failed to fetch http://127.0.0.1:9/index.toml
+--json → exit 1: {"id":"cli:server:update-agent-manifests","error":{"code":"agent_manifest_update_failed","message":"failed to fetch http://127.0.0.1:9/index.toml"}}
+codex afterwards: source_kind bundled

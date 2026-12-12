@@ -1060,20 +1060,5 @@ async function agentManifestsFlow(request: HerdrRequest, send: (request: HerdrRe
   const response = (await send({ ...request, params })) as { result?: Record<string, unknown> }
   const result = response.result
   if (result === undefined || __json === true) return { response }
-  const str = (value: unknown, fallback: string): string => (typeof value === 'string' ? value : fallback)
-  const lines = [
-    `last check: ${typeof result['last_check_unix'] === 'number' ? String(result['last_check_unix']) : 'never'}`,
-    `result: ${str(result['last_result'], 'not checked')}`,
-    ''
-  ]
-  const manifests = Array.isArray(result['manifests']) ? (result['manifests'] as Record<string, unknown>[]) : []
-  for (const manifest of manifests) {
-    const shadowing = manifest['local_override_shadowing_remote'] === true
-    const marker = shadowing ? '!' : typeof manifest['remote_update_error'] === 'string' ? 'x' : ' '
-    lines.push(`${marker} ${str(manifest['agent'], '-').padEnd(9)} ${str(manifest['source_kind'], '-').padEnd(14)} active ${str(manifest['active_version'], '-').padEnd(14)} remote ${str(manifest['cached_remote_version'], '-').padEnd(14)} ${str(manifest['remote_update_result'], 'not checked')}`)
-    if (typeof manifest['remote_update_error'] === 'string') lines.push(`  ${manifest['remote_update_error']}`)
-    else if (shadowing) lines.push('  local override shadows cached remote rules')
-    else if (typeof manifest['warning'] === 'string') lines.push(`  ${manifest['warning']}`)
-  }
-  return { response, text: `${lines.join('\n')}\n` }
+  return { response, text: local.agentManifestStatusText(result) }
 }
