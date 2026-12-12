@@ -8,18 +8,28 @@
  *   pnpm build && node packages/client/scripts/verify-phase18.mjs [check-prefix…]
  */
 
-import { execFile } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile, spawn } from 'node:child_process'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveDaemonPaths, spawnDetachedDaemon, probeDaemon, isProcessAlive } from '@leap-chorus/daemon'
+import { resolveDaemonPaths, spawnDetachedDaemon, probeDaemon, isProcessAlive, herdrSocketPath } from '@leap-chorus/daemon'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const CLIENT = join(here, '..', 'dist', 'main.js')
 const OUT = join(here, '..', '..', '..', 'phases', 'verify-18')
 mkdirSync(OUT, { recursive: true })
+
+/**
+ * Variables that relocate an agent's configuration directory. A check must never be able
+ * to reach the real one, so they are dropped from every daemon started here.
+ */
+const AGENT_DIR_VARS = [
+  'PI_CODING_AGENT_DIR', 'PI_CONFIG_DIR', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'KIMI_CODE_HOME', 'COPILOT_HOME', 'QODER_CONFIG_DIR',
+  'QWEN_HOME', 'CURSOR_CONFIG_DIR', 'ANTIGRAVITY_CLI_CONFIG_DIR', 'GROK_CONFIG_DIR', 'GROK_HOME', 'HERMES_HOME', 'OPENCODE_CONFIG_DIR',
+  'XDG_STATE_HOME'
+]
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -44,7 +54,7 @@ class Daemon {
       writeFileSync(configPath, `[terminal]\ndefault_shell = "/bin/sh"\nshell_mode = "non_login"\n${config}`)
     }
     const env = {
-      ...process.env,
+      ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !AGENT_DIR_VARS.includes(name))),
       HOME: home,
       XDG_CONFIG_HOME: join(home, '.config'),
       LEAP_CHORUS_CONFIG: configPath,
@@ -405,6 +415,177 @@ await check('18-3-session-ends-with-agent', async (note) => {
     note(`herdrAgents.panes in the session file afterwards: ${JSON.stringify(session.herdrAgents?.panes)}`)
     const ok = running.agent_session?.value === 'sess-456' && gone.agent_session === undefined && Object.keys(session.herdrAgents?.panes ?? {}).length === 0
     return { ok, expect: 'when the agent exits its session and resume command are dropped and are not written to the session file, so a restart has nothing to resume' }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+// ---- slice 4: herdr's integrations for the other fifteen targets --------------------------
+
+const MINE = 'echo mine'
+const json = (value) => `${JSON.stringify(value, null, 2)}\n`
+
+/**
+ * Per target: the agent's directory under $HOME (it must exist, or herdr says to install
+ * the agent first), the config a user already has there (with a hook of their own), the
+ * file herdr's installer writes, and the config it edits.
+ */
+const TARGETS = [
+  { target: 'pi', dir: '.pi/agent', hook: '.pi/agent/extensions/herdr-agent-state.ts' },
+  { target: 'omp', dir: '.omp/agent', hook: '.omp/agent/extensions/herdr-omp-agent-state.ts' },
+  {
+    target: 'codex', dir: '.codex', hook: '.codex/herdr-agent-state.sh', edits: '.codex/hooks.json',
+    files: { '.codex/hooks.json': json({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: MINE }] }] } }), '.codex/config.toml': 'model = "x"\n\n[features]\nother = true\n' }
+  },
+  {
+    target: 'copilot', dir: '.copilot', hook: '.copilot/hooks/herdr-agent-state.sh', edits: '.copilot/settings.json',
+    files: { '.copilot/settings.json': json({ theme: 'dark', hooks: { SessionStart: [{ type: 'command', bash: MINE, timeoutSec: 5 }] } }) }
+  },
+  { target: 'devin', dir: '.config/devin', hook: '.config/devin/herdr-agent-state.sh', edits: '.config/devin/config.json', files: { '.config/devin/config.json': json({ note: MINE }) } },
+  {
+    target: 'droid', dir: '.factory', hook: '.factory/hooks/herdr-agent-state.sh', edits: '.factory/settings.json',
+    files: { '.factory/settings.json': json({ hooks: { Stop: [{ hooks: [{ type: 'command', command: MINE }] }] } }) }
+  },
+  { target: 'kimi', dir: '.kimi-code', hook: '.kimi-code/hooks/herdr-agent-state.sh', edits: '.kimi-code/config.toml', files: { '.kimi-code/config.toml': `default_model = "k" # ${MINE}\n` } },
+  { target: 'kilo', dir: '.config/kilo', hook: '.config/kilo/plugin/herdr-agent-state.js' },
+  { target: 'hermes', dir: '.hermes', hook: '.hermes/plugins/herdr-agent-state/__init__.py', edits: '.hermes/config.yaml', files: { '.hermes/config.yaml': `model: x # ${MINE}\nplugins:\n  enabled:\n    - other-plugin\n` } },
+  { target: 'qodercli', dir: '.qoder', hook: '.qoder/hooks/herdr-agent-state.sh', edits: '.qoder/settings.json', files: { '.qoder/settings.json': json({ note: MINE }) } },
+  { target: 'qwen', dir: '.qwen', hook: '.qwen/hooks/herdr-agent-session.sh', edits: '.qwen/settings.json' },
+  {
+    target: 'cursor', dir: '.cursor', hook: '.cursor/herdr-agent-state.sh', edits: '.cursor/hooks.json',
+    files: { '.cursor/hooks.json': json({ version: 1, hooks: { stop: [{ command: MINE }] } }) }
+  },
+  { target: 'mastracode', dir: '.mastracode', hook: '.mastracode/hooks/herdr-agent-state.sh', edits: '.mastracode/hooks.json' },
+  {
+    target: 'antigravity-cli', dir: '.gemini/config', hook: '.gemini/config/hooks/herdr-agent-state.sh', edits: '.gemini/config/hooks.json',
+    files: { '.gemini/config/hooks.json': json({ mine: { PreInvocation: [{ type: 'command', command: MINE }] } }) }
+  },
+  { target: 'grok', dir: '.grok', hook: '.grok/hooks/herdr-agent-state.sh', edits: '.grok/hooks/herdr.json' }
+]
+
+await check('18-4-integrations-install', async (note) => {
+  const daemon = await Daemon.start()
+  try {
+    const at = (path) => join(daemon.home, path)
+    const read = (path) => (existsSync(at(path)) ? readFileSync(at(path), 'utf8') : null)
+    // kimi's installer asks the binary for its version; this one is new enough.
+    writeFileSync(at('bin/kimi'), '#!/bin/sh\necho "kimi 0.20.1"\n')
+    chmodSync(at('bin/kimi'), 0o755)
+    for (const spec of TARGETS) {
+      mkdirSync(at(spec.dir), { recursive: true })
+      for (const [path, body] of Object.entries(spec.files ?? {})) writeFileSync(at(path), body)
+    }
+    const failures = []
+    for (const spec of TARGETS) {
+      const before = spec.edits === undefined ? null : read(spec.edits)
+      const install = await daemon.run(['integration', 'install', spec.target])
+      const hookThere = existsSync(at(spec.hook))
+      const executable = hookThere && spec.hook.endsWith('.sh') ? (statSync(at(spec.hook)).mode & 0o111) !== 0 : true
+      const afterInstall = spec.edits === undefined ? null : read(spec.edits)
+      const again = await daemon.run(['integration', 'install', spec.target])
+      const afterAgain = spec.edits === undefined ? null : read(spec.edits)
+      const status = ((await daemon.herdr('integration', 'status')).split('\n').find((line) => line.startsWith(`${spec.target}:`)) ?? '').trim()
+      const uninstall = await daemon.run(['integration', 'uninstall', spec.target])
+      const afterUninstall = spec.edits === undefined ? null : read(spec.edits)
+      const hookGone = !existsSync(at(spec.hook))
+      const registered = afterInstall === null ? true : /herdr-agent-st|herdr-agent-session|hooks = true/u.test(afterInstall)
+      const keptMine = before === null || !before.includes(MINE) ? true : (afterInstall ?? '').includes(MINE) && (afterUninstall ?? '').includes(MINE)
+      const idempotent = afterInstall === afterAgain
+      // codex's `hooks = true` stays by design; grok's own config file is deleted.
+      const cleaned = afterUninstall === null || !/herdr-agent-st|herdr-agent-session/u.test(afterUninstall)
+      const ok = install.code === 0 && again.code === 0 && uninstall.code === 0 && hookThere && executable && registered && keptMine && idempotent && /: current \(v\d+\) \(/u.test(status) && hookGone && cleaned
+      if (!ok) failures.push(spec.target)
+      note(`=== ${spec.target} ${ok ? 'ok' : 'FAILED'}`)
+      note(`install (exit ${install.code}):\n${install.out.trimEnd().split('\n').map((line) => `  ${line}`).join('\n')}`)
+      note(`status: ${status}`)
+      note(`file written: ${hookThere}${spec.hook.endsWith('.sh') ? `, executable: ${executable}` : ''}; config registered: ${registered}; the user's own entry kept through install and uninstall: ${keptMine}; second install changes nothing: ${idempotent}`)
+      note(`uninstall (exit ${uninstall.code}):\n${uninstall.out.trimEnd().split('\n').map((line) => `  ${line}`).join('\n')}`)
+      note(`after uninstall: file gone: ${hookGone}; no herdr entry left in the config: ${cleaned}`)
+      if (spec.target === 'hermes' || spec.target === 'kimi' || spec.target === 'codex') {
+        note(`--- ${spec.edits} after install ---\n${afterInstall?.trimEnd()}`)
+        note(`--- ${spec.edits} after uninstall ---\n${afterUninstall?.trimEnd()}`)
+      }
+    }
+    return { ok: failures.length === 0, expect: `all fifteen herdr integrations install into the agent's own directory, register in its config beside the user's own entries, report current, reinstall without changing anything, and uninstall cleanly${failures.length === 0 ? '' : ` — failed: ${failures.join(', ')}`}` }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+await check('18-4-integrations-refusals', async (note) => {
+  const daemon = await Daemon.start()
+  try {
+    const at = (path) => join(daemon.home, path)
+    const status = (await daemon.herdr('integration', 'status')).trim().split('\n')
+    const missing = await daemon.run(['integration', 'install', 'droid'])
+    note(`droid not installed (no ~/.factory) → exit ${missing.code}: ${missing.out.trim()}`)
+    mkdirSync(at('.cursor'), { recursive: true })
+    writeFileSync(at('.cursor/hooks.json'), '{ not json')
+    const broken = await daemon.run(['integration', 'install', 'cursor'])
+    const untouched = readFileSync(at('.cursor/hooks.json'), 'utf8')
+    note(`cursor hooks.json that does not parse → exit ${broken.code}: ${broken.out.trim()}`)
+    note(`the broken file is left exactly as it was: ${untouched === '{ not json'}`)
+    mkdirSync(at('.qoder'), { recursive: true })
+    writeFileSync(at('.qoder/settings.json'), '[]')
+    const array = await daemon.run(['integration', 'install', 'qodercli'])
+    note(`qodercli settings.json that is not an object → exit ${array.code}: ${array.out.trim()}`)
+    // A settings file with a second hard link, and a directory where a config should be.
+    mkdirSync(at('.qwen'), { recursive: true })
+    writeFileSync(at('.qwen/settings.json'), '{}')
+    linkSync(at('.qwen/settings.json'), at('.qwen/settings-copy.json'))
+    const linked = await daemon.run(['integration', 'install', 'qwen'])
+    note(`qwen settings.json with a second hard link → exit ${linked.code}: ${linked.out.trim()}`)
+    mkdirSync(at('.gemini/config/hooks.json'), { recursive: true })
+    const notFile = await daemon.run(['integration', 'install', 'antigravity-cli'])
+    note(`antigravity-cli hooks.json that is a directory → exit ${notFile.code}: ${notFile.out.trim()}`)
+    note(`--- integration status on a machine with nothing installed (${status.length} lines) ---\n${status.slice(0, 5).join('\n')}\n…`)
+    const ok = missing.code === 1 && /droid config directory not found at .*\.factory\. install droid first/u.test(missing.out) &&
+      broken.code === 1 && /failed to parse/u.test(broken.out) && untouched === '{ not json' &&
+      array.code === 1 && /qodercli settings at .* must be a JSON object/u.test(array.out) &&
+      linked.code === 1 && /config has multiple hard links/u.test(linked.out) && readFileSync(at('.qwen/settings.json'), 'utf8') === '{}' &&
+      notFile.code === 1 && /config is not a regular file/u.test(notFile.out) &&
+      status.length === 17 && status.every((line) => /: not installed \(/u.test(line))
+    return { ok, expect: "an agent that is not installed, a config that does not parse, one of the wrong shape, one with a second hard link and one that is not a file are each refused with herdr's message and nothing is overwritten; status lists all 17 targets" }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+await check('18-4-herdr-hook-reports', async (note) => {
+  const daemon = await Daemon.start()
+  try {
+    const at = (path) => join(daemon.home, path)
+    mkdirSync(at('.codex'), { recursive: true })
+    fakeAgent(daemon, 'codex')
+    await daemon.herdr('workspace', 'create', '--cwd', daemon.home)
+    const install = await daemon.run(['integration', 'install', 'codex'])
+    note(`integration install codex → exit ${install.code}`)
+    await daemon.herdr('pane', 'run', 'w1:p1', 'codex')
+    await waitUntil(async () => (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane?.agent === 'codex', 8000)
+    // What codex does at SessionStart: run the registered command with its payload on stdin,
+    // inside the pane's environment.
+    const registered = JSON.parse(readFileSync(at('.codex/hooks.json'), 'utf8')).hooks.SessionStart.at(-1).hooks[0].command
+    note(`the command herdr's installer registered: ${registered.replace(daemon.home, '~')}`)
+    const payload = JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'codex-thread-789', transcript_path: at('transcript.jsonl'), source: 'startup' })
+    const ran = await new Promise((resolve) => {
+      const child = spawn('/bin/sh', ['-c', registered], {
+        env: { ...daemon.env, HERDR_ENV: '1', HERDR_SOCKET_PATH: herdrSocketPath(resolveDaemonPaths({ dataRoot: daemon.root })), HERDR_PANE_ID: 'w1:p1' },
+        stdio: ['pipe', 'ignore', 'pipe']
+      })
+      let stderr = ''
+      child.stderr.on('data', (chunk) => (stderr += chunk))
+      child.on('close', (code) => resolve({ code, stderr }))
+      child.stdin.end(payload)
+    })
+    note(`ran it with a SessionStart payload → exit ${ran.code}${ran.stderr.length > 0 ? `, stderr: ${ran.stderr.trim()}` : ''}`)
+    let pane = {}
+    await waitUntil(async () => {
+      pane = (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane ?? {}
+      return pane.agent_session?.value === 'codex-thread-789'
+    }, 6000)
+    note(`pane get w1:p1 → agent ${JSON.stringify(pane.agent)}, agent_session ${JSON.stringify(pane.agent_session)}`)
+    const ok = install.code === 0 && ran.code === 0 && pane.agent_session?.value === 'codex-thread-789' && pane.agent_session?.source === 'herdr:codex'
+    return { ok, expect: "herdr's unmodified codex hook, run the way codex runs it, reports the session to this daemon over $HERDR_SOCKET_PATH and the pane shows it" }
   } finally {
     await daemon.stop()
   }

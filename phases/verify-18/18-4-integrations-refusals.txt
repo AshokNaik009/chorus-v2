@@ -1,0 +1,17 @@
+PASS 18-4-integrations-refusals
+expected: an agent that is not installed, a config that does not parse, one of the wrong shape, one with a second hard link and one that is not a file are each refused with herdr's message and nothing is overwritten; status lists all 17 targets
+
+--- evidence ---
+droid not installed (no ~/.factory) → exit 1: {"id":"cli:integration:install","error":{"code":"integration_install_failed","message":"droid config directory not found at <tmp>/v18-XXXXXX/home/.factory. install droid first"}}
+cursor hooks.json that does not parse → exit 1: {"id":"cli:integration:install","error":{"code":"integration_install_failed","message":"failed to parse <tmp>/v18-XXXXXX/home/.cursor/hooks.json: Expected property name or '}' in JSON at position 2 (line 1 column 3)"}}
+the broken file is left exactly as it was: true
+qodercli settings.json that is not an object → exit 1: {"id":"cli:integration:install","error":{"code":"integration_install_failed","message":"qodercli settings at <tmp>/v18-XXXXXX/home/.qoder/settings.json must be a JSON object"}}
+qwen settings.json with a second hard link → exit 1: {"id":"cli:integration:install","error":{"code":"integration_install_failed","message":"cannot update <tmp>/v18-XXXXXX/home/.qwen/settings.json: config has multiple hard links; use a separate file or a symlink before retrying"}}
+antigravity-cli hooks.json that is a directory → exit 1: {"id":"cli:integration:install","error":{"code":"integration_install_failed","message":"cannot update <tmp>/v18-XXXXXX/home/.gemini/config/hooks.json: config is not a regular file"}}
+--- integration status on a machine with nothing installed (17 lines) ---
+pi: not installed (<tmp>/v18-XXXXXX/home/.pi/agent/extensions/herdr-agent-state.ts)
+omp: not installed (<tmp>/v18-XXXXXX/home/.omp/agent/extensions/herdr-omp-agent-state.ts)
+claude: not installed (<tmp>/v18-XXXXXX/integrations/claude/leap-chorus-agent-state.sh)
+codex: not installed (<tmp>/v18-XXXXXX/home/.codex/herdr-agent-state.sh)
+copilot: not installed (<tmp>/v18-XXXXXX/home/.copilot/hooks/herdr-agent-state.sh)
+…

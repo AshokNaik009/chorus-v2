@@ -10,7 +10,7 @@ result: not checked
   amp       bundled        active 2026.07.09.1   remote -              not checked
   claude    bundled        active 2026.10.11.1   remote -              not checked
 --- herdr server update-agent-manifests → exit 0 ---
-last check: 1797062443
+last check: 1797063532
 result: checked
 
   agy       bundled        active 2026.10.05.1   remote -              not checked
@@ -36,20 +36,20 @@ x claude    bundled        active 2026.10.11.1   remote -              failed
   pi        bundled        active 2026.10.01.1   remote -              not checked
   qodercli  bundled        active 2026.06.10.1   remote -              not checked
   qwen      bundled        active 2026.08.14.1   remote -              not checked
-codex: {"agent":"codex","source":"remote:<tmp>/v18-XXXXXX/agent-detection/remote/codex.toml","source_kind":"remote","active_version":"2099.01.01.1","cached_remote_version":"2099.01.01.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797062443,"remote_update_result":"updated"}
-claude: {"agent":"claude","source":"bundled","source_kind":"bundled","active_version":"2026.10.11.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797062443,"remote_update_result":"failed","remote_update_error":"manifest requires engine 99, current engine is 3"}
+codex: {"agent":"codex","source":"remote:<tmp>/v18-XXXXXX/agent-detection/remote/codex.toml","source_kind":"remote","active_version":"2099.01.01.1","cached_remote_version":"2099.01.01.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797063532,"remote_update_result":"updated"}
+claude: {"agent":"claude","source":"bundled","source_kind":"bundled","active_version":"2026.10.11.1","local_override_shadowing_remote":false,"remote_last_checked_unix":1797063532,"remote_update_result":"failed","remote_update_error":"manifest requires engine 99, current engine is 3"}
 --- <data root>/agent-detection/status.toml ---
-last_check_unix = 1797062443
+last_check_unix = 1797063532
 last_result = "checked"
 
 [agents.claude]
-last_checked_unix = 1797062443
+last_checked_unix = 1797063532
 last_result = "failed"
 last_error = "manifest requires engine 99, current engine is 3"
 
 [agents.codex]
 cached_version = "2099.01.01.1"
 attempted_version = "2099.01.01.1"
-last_checked_unix = 1797062443
+last_checked_unix = 1797063532
 last_result = "updated"
 second update → exit 0; codex remote_update_result: current

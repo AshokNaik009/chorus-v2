@@ -46,6 +46,19 @@ compatibility shim and not a herdr binary; see PLAN.md's decision on that.
 The bundled notification sounds in `assets/sounds/` are herdr's
 (`assets/sounds/done.mp3`, `request.mp3`), used under the same licence.
 
+`packages/detect/manifests/*.toml` are herdr's agent detection manifests
+(`src/detect/manifests/`), unmodified apart from a provenance header.
+
+`packages/daemon/integrations/herdr/` holds herdr's integration assets
+(`src/integration/assets/`: the hook scripts, extensions and plugins it installs
+into pi, omp, codex, copilot, devin, droid, kimi, kilo, hermes, qodercli, qwen,
+cursor, mastracode, antigravity-cli and grok), unmodified;
+`packages/daemon/src/integration/herdr-assets.ts` is generated from them.
+`packages/daemon/src/integration/herdr-targets.ts` ports the installer around them
+from herdr's `src/integration/` (`env.rs`, `targets.rs`, `config_edit.rs`,
+`config_file.rs`, `registry.rs`, `version.rs`, `actions.rs`), and
+`packages/detect/src/manifest-update.ts` ports `src/detect/manifest_update.rs`.
+
 --------------------------------------------------------------------------------
 herdr-sidebar — https://github.com/alexarthurs/herdr-sidebar
 Licensed under the MIT License.

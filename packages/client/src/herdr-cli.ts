@@ -1038,19 +1038,32 @@ async function integrationMessagesFlow(request: HerdrRequest, send: (request: He
 }
 
 /**
- * herdr's `integration status`: one `target: state` line per integration this host can
- * install. herdr's line also names the hook's version and path, which `integration.list`
- * does not carry.
+ * herdr's `integration status` (`src/cli/integration.rs`): one
+ * `target: state (path)` line per target, the state spelled by herdr's
+ * `describe_integration_state`. `--outdated-only` prints herdr's update notice, or
+ * nothing when every installed integration is current.
  */
 async function integrationStatusFlow(request: HerdrRequest, send: (request: HerdrRequest) => Promise<unknown>): Promise<{ response: unknown; text?: string }> {
   const { __outdated, ...params } = request.params
   const response = (await send({ ...request, params })) as { result?: { integrations?: Record<string, unknown>[] } }
   const integrations = response.result?.integrations
   if (integrations === undefined) return { response }
-  const label = (state: unknown): string => (state === 'not_installed' ? 'not installed' : String(state))
-  const lines = integrations
-    .filter((entry) => (__outdated === true ? entry['state'] === 'outdated' : entry['state'] !== 'not_installed' || entry['available'] === true))
-    .map((entry) => `${String(entry['label'])}: ${label(entry['state'])}\n`)
+  if (__outdated === true) {
+    const commands = integrations.filter((entry) => entry['state'] === 'outdated').map((entry) => `herdr integration install ${String(entry['label'])}`)
+    if (commands.length === 0) return { response, text: '' }
+    const list = commands.length === 1 ? commands[0] : `${commands.slice(0, -1).join(', ')} and ${commands[commands.length - 1]}`
+    return { response, text: `installed herdr integrations need updating; run ${list}.\n` }
+  }
+  const describe = (entry: Record<string, unknown>): string => {
+    const installed = typeof entry['installed_version'] === 'number' ? entry['installed_version'] : null
+    const expected = typeof entry['expected_version'] === 'number' ? entry['expected_version'] : null
+    const version = installed === null ? 'legacy' : `v${installed}`
+    if (entry['state'] === 'not_installed') return 'not installed'
+    if (entry['state'] === 'current') return `current (${version})`
+    if (installed !== null && expected !== null && installed >= expected) return `needs repair (${version})`
+    return `outdated (${version} < v${expected ?? '?'})`
+  }
+  const lines = integrations.map((entry) => `${String(entry['label'])}: ${describe(entry)}${typeof entry['path'] === 'string' ? ` (${entry['path']})` : ''}\n`)
   return { response, text: lines.join('') }
 }
 

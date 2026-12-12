@@ -8,7 +8,7 @@ before the restart: workspaces [{"id":"w1","worktree":"yes","linked":false},{"id
 --- herdrAgents in the session file ---
 {
   "panes": {
-    "p-744020e35a": {
+    "p-e395d598b4": {
       "agentSession": {
         "source": "herdr:claude",
         "agent": "claude",
@@ -27,14 +27,14 @@ before the restart: workspaces [{"id":"w1","worktree":"yes","linked":false},{"id
     }
   },
   "worktrees": {
-    "w-3749a8cbf4": {
+    "w-f077d64758": {
       "repo_key": "<tmp>/v18-XXXXXX/home/repo/.git",
       "repo_name": "repo",
       "repo_root": "<tmp>/v18-XXXXXX/home/repo",
       "checkout_path": "<tmp>/v18-XXXXXX/home/repo",
       "is_linked_worktree": false
     },
-    "w-d76359aa0e": {
+    "w-0076d98e3a": {
       "repo_key": "<tmp>/v18-XXXXXX/home/repo/.git",
       "repo_name": "repo",
       "repo_root": "<tmp>/v18-XXXXXX/home/repo",

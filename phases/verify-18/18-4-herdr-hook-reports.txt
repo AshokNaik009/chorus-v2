@@ -1,0 +1,8 @@
+PASS 18-4-herdr-hook-reports
+expected: herdr's unmodified codex hook, run the way codex runs it, reports the session to this daemon over $HERDR_SOCKET_PATH and the pane shows it
+
+--- evidence ---
+integration install codex → exit 0
+the command herdr's installer registered: bash '~/.codex/herdr-agent-state.sh' session
+ran it with a SessionStart payload → exit 0
+pane get w1:p1 → agent "codex", agent_session {"source":"herdr:codex","agent":"codex","kind":"id","value":"codex-thread-789"}

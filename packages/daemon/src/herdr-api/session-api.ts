@@ -16,15 +16,18 @@
  *   the attached TUIs; they show it on the status line (no toast surface until phase 17).
  * - `server.agent_manifests` reports the manifest in force per agent (bundled, cached
  *   remote, local override) and the remote feed's last check, as herdr's does.
- * - `integration.*` installs the two agents our installer knows (claude, opencode),
- *   with hooks under the data root rather than herdr's per-agent directories; the other
- *   fifteen targets answer `integration_install_failed` (phase 18).
+ * - `integration.*`: claude and opencode use our own installer (hooks under the data
+ *   root that speak our protocol); the other fifteen targets are herdr's integrations,
+ *   installed into each agent's own directory as herdr does
+ *   (`integration/herdr-targets.ts`).
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { HERDR_COMPAT_PROTOCOL } from '@leap-chorus/protocol'
 import { loadStatus, type ManifestUpdateStatus } from '@leap-chorus/detect'
 import { INTEGRATION_ASSET_VERSION, assetFor, installedVersionOf } from '../integration/assets.js'
 import { hookPathFor, installIntegrations, settingsPathFor, uninstallIntegration } from '../integration/install.js'
+import { herdrTargetStatus, installHerdrTarget, isHerdrTarget, targetEnv, uninstallHerdrTarget } from '../integration/herdr-targets.js'
 import * as model from '../rpc/session-model.js'
 import { RequestError } from '../rpc/params.js'
 import * as agentApi from './agent-api.js'
@@ -304,17 +307,26 @@ function onPath(command: string): boolean {
   return false
 }
 
-function integrationState(context: HerdrContext, target: string): 'not_installed' | 'current' | 'outdated' {
-  if (assetFor(target) === null) return 'not_installed'
-  const hookPath = hookPathFor(context.integrations(), target)
-  if (!existsSync(hookPath)) return 'not_installed'
+interface TargetStatus {
+  readonly state: 'not_installed' | 'current' | 'outdated'
+  readonly path: string
+  readonly installedVersion: number | null
+  readonly expectedVersion: number
+}
+
+/** herdr's `integration_status_at`, over herdr's installer or ours (claude, opencode). */
+function integrationStatus(context: HerdrContext, target: string): TargetStatus {
+  if (isHerdrTarget(target)) return herdrTargetStatus(target, targetEnv(context.integrations().home))
+  const path = hookPathFor(context.integrations(), target)
+  const none: TargetStatus = { state: 'not_installed', path, installedVersion: null, expectedVersion: INTEGRATION_ASSET_VERSION }
+  if (assetFor(target) === null || !existsSync(path)) return none
   let version: number | null = null
   try {
-    version = installedVersionOf(readFileSync(hookPath, 'utf8'))
+    version = installedVersionOf(readFileSync(path, 'utf8'))
   } catch {
     version = null
   }
-  return version !== null && version >= INTEGRATION_ASSET_VERSION ? 'current' : 'outdated'
+  return { ...none, state: version !== null && version >= INTEGRATION_ASSET_VERSION ? 'current' : 'outdated', installedVersion: version }
 }
 
 /** herdr's `integration_target_label`: the enum value, but `antigravity-cli` for the CLI. */
@@ -322,17 +334,37 @@ function targetLabel(target: string): string {
   return target === 'antigravity_cli' ? 'antigravity-cli' : target
 }
 
+/** herdr's `codex_standalone_binary_available`: codex installed without being on `PATH`. */
+function codexStandalone(context: HerdrContext): boolean {
+  const t = targetEnv(context.integrations().home)
+  const codexHome = t.env['CODEX_HOME']
+  const releases = join(codexHome !== undefined && codexHome.length > 0 ? codexHome : join(t.home, '.codex'), 'packages', 'standalone', 'releases')
+  try {
+    return readdirSync(releases).some((entry) => existsSync(join(releases, entry, 'bin', 'codex')))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * herdr's `integration_recommendations`. `path`, `installed_version` and
+ * `expected_version` are herdr's `IntegrationStatus` fields, carried so the CLI's
+ * `integration status` can print herdr's line.
+ */
 export function integrationList(context: HerdrContext): Result {
   return {
     type: 'integration_list',
     integrations: TARGETS.map(([target, commands]) => {
-      const state = integrationState(context, target)
+      const status = integrationStatus(context, target)
       return {
         target,
         label: targetLabel(target),
         command: commands[0],
-        available: commands.some(onPath) || state !== 'not_installed',
-        state
+        available: commands.some(onPath) || (target === 'codex' && codexStandalone(context)) || status.state !== 'not_installed',
+        state: status.state,
+        path: status.path,
+        ...(status.installedVersion === null ? {} : { installed_version: status.installedVersion }),
+        expected_version: status.expectedVersion
       }
     })
   }
@@ -348,6 +380,13 @@ function integrationTarget(params: Params): string {
 
 export function integrationInstall(context: HerdrContext, params: Params): Result {
   const target = integrationTarget(params)
+  if (isHerdrTarget(target)) {
+    try {
+      return { type: 'integration_install', target, details: { messages: installHerdrTarget(target, targetEnv(context.integrations().home)) } }
+    } catch (error) {
+      throw fail('integration_install_failed', error instanceof Error ? error.message : String(error))
+    }
+  }
   if (assetFor(target) === null) {
     throw fail('integration_install_failed', `no ${targetLabel(target)} integration is available in this host yet`)
   }
@@ -363,6 +402,13 @@ export function integrationInstall(context: HerdrContext, params: Params): Resul
 
 export function integrationUninstall(context: HerdrContext, params: Params): Result {
   const target = integrationTarget(params)
+  if (isHerdrTarget(target)) {
+    try {
+      return { type: 'integration_uninstall', target, details: { messages: uninstallHerdrTarget(target, targetEnv(context.integrations().home)) } }
+    } catch (error) {
+      throw fail('integration_uninstall_failed', error instanceof Error ? error.message : String(error))
+    }
+  }
   if (assetFor(target) === null) {
     throw fail('integration_uninstall_failed', `no ${targetLabel(target)} integration is available in this host yet`)
   }

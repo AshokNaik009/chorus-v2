@@ -1,0 +1,273 @@
+PASS 18-4-integrations-install
+expected: all fifteen herdr integrations install into the agent's own directory, register in its config beside the user's own entries, report current, reinstall without changing anything, and uninstall cleanly
+
+--- evidence ---
+=== pi ok
+install (exit 0):
+  installed pi integration to <tmp>/v18-XXXXXX/home/.pi/agent/extensions/herdr-agent-state.ts
+status: pi: current (v9) (<tmp>/v18-XXXXXX/home/.pi/agent/extensions/herdr-agent-state.ts)
+file written: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed pi integration extension at <tmp>/v18-XXXXXX/home/.pi/agent/extensions/herdr-agent-state.ts
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== omp ok
+install (exit 0):
+  installed omp integration to <tmp>/v18-XXXXXX/home/.omp/agent/extensions/herdr-omp-agent-state.ts
+status: omp: current (v10) (<tmp>/v18-XXXXXX/home/.omp/agent/extensions/herdr-omp-agent-state.ts)
+file written: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed omp integration extension at <tmp>/v18-XXXXXX/home/.omp/agent/extensions/herdr-omp-agent-state.ts
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== codex ok
+install (exit 0):
+  installed codex integration hook to <tmp>/v18-XXXXXX/home/.codex/herdr-agent-state.sh
+  ensured codex hooks at <tmp>/v18-XXXXXX/home/.codex/hooks.json
+  ensured codex config at <tmp>/v18-XXXXXX/home/.codex/config.toml
+status: codex: current (v10) (<tmp>/v18-XXXXXX/home/.codex/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed codex hook at <tmp>/v18-XXXXXX/home/.codex/herdr-agent-state.sh
+  removed herdr codex hook entries from <tmp>/v18-XXXXXX/home/.codex/hooks.json
+  left codex config unchanged at <tmp>/v18-XXXXXX/home/.codex/config.toml
+after uninstall: file gone: true; no herdr entry left in the config: true
+--- .codex/hooks.json after install ---
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo mine"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash '<tmp>/v18-XXXXXX/home/.codex/herdr-agent-state.sh' session",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+--- .codex/hooks.json after uninstall ---
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo mine"
+          }
+        ]
+      }
+    ]
+  }
+}
+=== copilot ok
+install (exit 0):
+  installed copilot integration hook to <tmp>/v18-XXXXXX/home/.copilot/hooks/herdr-agent-state.sh
+  ensured copilot settings at <tmp>/v18-XXXXXX/home/.copilot/settings.json
+status: copilot: current (v4) (<tmp>/v18-XXXXXX/home/.copilot/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed copilot hook at <tmp>/v18-XXXXXX/home/.copilot/hooks/herdr-agent-state.sh
+  removed herdr copilot hook entries from <tmp>/v18-XXXXXX/home/.copilot/settings.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== devin ok
+install (exit 0):
+  installed devin integration hook to <tmp>/v18-XXXXXX/home/.config/devin/herdr-agent-state.sh
+  ensured devin settings at <tmp>/v18-XXXXXX/home/.config/devin/config.json
+status: devin: current (v3) (<tmp>/v18-XXXXXX/home/.config/devin/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed devin hook at <tmp>/v18-XXXXXX/home/.config/devin/herdr-agent-state.sh
+  removed herdr devin hook entries from <tmp>/v18-XXXXXX/home/.config/devin/config.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== droid ok
+install (exit 0):
+  installed droid integration hook to <tmp>/v18-XXXXXX/home/.factory/hooks/herdr-agent-state.sh
+  ensured droid hooks at <tmp>/v18-XXXXXX/home/.factory/settings.json
+status: droid: current (v4) (<tmp>/v18-XXXXXX/home/.factory/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed droid hook at <tmp>/v18-XXXXXX/home/.factory/hooks/herdr-agent-state.sh
+  no legacy herdr droid hook entries found in <tmp>/v18-XXXXXX/home/.factory/hooks.json
+  removed herdr droid hook entries from <tmp>/v18-XXXXXX/home/.factory/settings.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== kimi ok
+install (exit 0):
+  installed kimi integration hook to <tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh
+  ensured kimi config at <tmp>/v18-XXXXXX/home/.kimi-code/config.toml
+  requires kimi code 0.14.0 or newer
+status: kimi: current (v8) (<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed kimi hook at <tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh
+  removed herdr kimi hook entries from <tmp>/v18-XXXXXX/home/.kimi-code/config.toml
+after uninstall: file gone: true; no herdr entry left in the config: true
+--- .kimi-code/config.toml after install ---
+default_model = "k" # echo mine
+
+# >>> herdr kimi integration
+[[hooks]]
+event = "SessionStart"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' session"
+timeout = 10
+
+[[hooks]]
+event = "UserPromptSubmit"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "PreToolUse"
+matcher = "^(?!AskUserQuestion$).*$"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "PreToolUse"
+matcher = "^AskUserQuestion$"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' blocked"
+timeout = 10
+
+[[hooks]]
+event = "PostToolUse"
+matcher = "^AskUserQuestion$"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "PostToolUseFailure"
+matcher = "^AskUserQuestion$"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "SubagentStart"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "PreCompact"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "PermissionRequest"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' blocked"
+timeout = 10
+
+[[hooks]]
+event = "PermissionResult"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' working"
+timeout = 10
+
+[[hooks]]
+event = "Stop"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' idle"
+timeout = 10
+
+[[hooks]]
+event = "Interrupt"
+command = "bash '<tmp>/v18-XXXXXX/home/.kimi-code/hooks/herdr-agent-state.sh' idle"
+timeout = 10
+
+# <<< herdr kimi integration
+--- .kimi-code/config.toml after uninstall ---
+default_model = "k" # echo mine
+=== kilo ok
+install (exit 0):
+  installed kilo integration plugin to <tmp>/v18-XXXXXX/home/.config/kilo/plugin/herdr-agent-state.js
+status: kilo: current (v4) (<tmp>/v18-XXXXXX/home/.config/kilo/plugin/herdr-agent-state.js)
+file written: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed kilo integration plugin at <tmp>/v18-XXXXXX/home/.config/kilo/plugin/herdr-agent-state.js
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== hermes ok
+install (exit 0):
+  installed hermes integration plugin to <tmp>/v18-XXXXXX/home/.hermes/plugins/herdr-agent-state
+  enabled hermes plugin in <tmp>/v18-XXXXXX/home/.hermes/config.yaml
+status: hermes: current (v5) (<tmp>/v18-XXXXXX/home/.hermes/plugins/herdr-agent-state/__init__.py)
+file written: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed hermes integration plugin at <tmp>/v18-XXXXXX/home/.hermes/plugins/herdr-agent-state
+  disabled hermes plugin in <tmp>/v18-XXXXXX/home/.hermes/config.yaml
+after uninstall: file gone: true; no herdr entry left in the config: true
+--- .hermes/config.yaml after install ---
+model: x # echo mine
+plugins:
+  enabled:
+    - herdr-agent-state
+    - other-plugin
+--- .hermes/config.yaml after uninstall ---
+model: x # echo mine
+plugins:
+  enabled:
+    - other-plugin
+=== qodercli ok
+install (exit 0):
+  installed qodercli integration hook to <tmp>/v18-XXXXXX/home/.qoder/hooks/herdr-agent-state.sh
+  ensured qodercli settings at <tmp>/v18-XXXXXX/home/.qoder/settings.json
+status: qodercli: current (v4) (<tmp>/v18-XXXXXX/home/.qoder/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed qodercli hook at <tmp>/v18-XXXXXX/home/.qoder/hooks/herdr-agent-state.sh
+  removed herdr qodercli hook entries from <tmp>/v18-XXXXXX/home/.qoder/settings.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== qwen ok
+install (exit 0):
+  installed qwen integration hook to <tmp>/v18-XXXXXX/home/.qwen/hooks/herdr-agent-session.sh
+  ensured qwen settings at <tmp>/v18-XXXXXX/home/.qwen/settings.json
+status: qwen: current (v2) (<tmp>/v18-XXXXXX/home/.qwen/hooks/herdr-agent-session.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed qwen hook at <tmp>/v18-XXXXXX/home/.qwen/hooks/herdr-agent-session.sh
+  removed herdr qwen hook entries from <tmp>/v18-XXXXXX/home/.qwen/settings.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== cursor ok
+install (exit 0):
+  installed cursor integration hook to <tmp>/v18-XXXXXX/home/.cursor/herdr-agent-state.sh
+  updated cursor hooks at <tmp>/v18-XXXXXX/home/.cursor/hooks.json
+status: cursor: current (v2) (<tmp>/v18-XXXXXX/home/.cursor/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed cursor hook at <tmp>/v18-XXXXXX/home/.cursor/herdr-agent-state.sh
+  removed herdr cursor hook entries from <tmp>/v18-XXXXXX/home/.cursor/hooks.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== mastracode ok
+install (exit 0):
+  installed mastracode integration hook to <tmp>/v18-XXXXXX/home/.mastracode/hooks/herdr-agent-state.sh
+  ensured mastracode hooks at <tmp>/v18-XXXXXX/home/.mastracode/hooks.json
+status: mastracode: current (v3) (<tmp>/v18-XXXXXX/home/.mastracode/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed mastracode hook at <tmp>/v18-XXXXXX/home/.mastracode/hooks/herdr-agent-state.sh
+  removed herdr mastracode hook entries from <tmp>/v18-XXXXXX/home/.mastracode/hooks.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== antigravity-cli ok
+install (exit 0):
+  installed antigravity-cli integration hook to <tmp>/v18-XXXXXX/home/.gemini/config/hooks/herdr-agent-state.sh
+  ensured antigravity-cli hooks at <tmp>/v18-XXXXXX/home/.gemini/config/hooks.json
+status: antigravity-cli: current (v4) (<tmp>/v18-XXXXXX/home/.gemini/config/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed antigravity-cli hook at <tmp>/v18-XXXXXX/home/.gemini/config/hooks/herdr-agent-state.sh
+  removed herdr antigravity-cli hook entries from <tmp>/v18-XXXXXX/home/.gemini/config/hooks.json
+after uninstall: file gone: true; no herdr entry left in the config: true
+=== grok ok
+install (exit 0):
+  installed grok integration hook to <tmp>/v18-XXXXXX/home/.grok/hooks/herdr-agent-state.sh
+  registered grok hook config at <tmp>/v18-XXXXXX/home/.grok/hooks/herdr.json
+status: grok: current (v3) (<tmp>/v18-XXXXXX/home/.grok/hooks/herdr-agent-state.sh)
+file written: true, executable: true; config registered: true; the user's own entry kept through install and uninstall: true; second install changes nothing: true
+uninstall (exit 0):
+  removed grok hook at <tmp>/v18-XXXXXX/home/.grok/hooks/herdr-agent-state.sh
+  removed grok hook config at <tmp>/v18-XXXXXX/home/.grok/hooks/herdr.json
+after uninstall: file gone: true; no herdr entry left in the config: true
