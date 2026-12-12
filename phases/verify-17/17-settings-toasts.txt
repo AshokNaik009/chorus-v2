@@ -17,7 +17,7 @@ a notification now draws the in-app card: true
 ▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
 ▌     › 1               ╭────────────────────────────────────────────────────────────╮                       │
                         │  settings                                                  │                       │
- + new ▤ files ± changes│   keys   theme   toasts   sound   integrations             │                       │
+ + new ▤ files ± changes│   shortcuts   theme   toasts   sound   integrations        │                       │
                         │                                                            │                       │
                         │                                                            │                       │
                         │  ▸ (•) off                                                 │                       │

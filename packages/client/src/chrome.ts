@@ -19,16 +19,22 @@ import {
   DEFAULT_STYLE,
   ScreenBuffer,
   style,
+  stringWidth,
   truncate,
   type Rect,
   type Style
 } from '@leap-chorus/tui'
-import { DEFAULT_CONFIG, resolveConfigTheme, resolveSurfaceColors, type Config, type HostAppearance } from '@leap-chorus/core'
+import { DEFAULT_CONFIG, resolveConfigTheme, resolveSurfaceColors, type Config, type HostAppearance, type SidebarRowsConfig } from '@leap-chorus/core'
+import {
+  AGENT_TOKENS, SPACE_TOKENS, configuredRows, isDefaultRows, resolveRows, strippedTerminalTitle, tokenSpans,
+  type ConfiguredToken, type ResolvedToken, type TokenStyles
+} from './sidebar-tokens.js'
 import type { GitRepoSummary, SessionStateSnapshot, WorkspaceRecord } from '@leap-chorus/protocol'
 import {
   agentEntries,
   agentGlyph,
   orderedWorkspaces,
+  paneById,
   panesOf,
   tabTitle,
   tabsOf,
@@ -378,6 +384,8 @@ export interface SidebarOptions {
   readonly worktreeGroups?: Readonly<Record<string, { readonly key: string; readonly linked: boolean }>>
   /** Group keys the user collapsed with `▸`. */
   readonly collapsedGroups?: ReadonlySet<string>
+  /** herdr's `ui.sidebar.{spaces,agents}` token rows and row gaps. */
+  readonly rows?: SidebarRowsConfig
 }
 
 /** Everything the row drawers need, gathered once so none of them takes nine arguments. */
@@ -393,6 +401,16 @@ interface Strip {
   /** Workspace id -> its colour. See `palette.ts`. */
   readonly hues: ReadonlyMap<string, number>
   readonly navigateCursor: string | null
+  /**
+   * herdr's token rows. `null` for herdr's defaults, which the fixed layout below
+   * already draws; set when the config writes its own.
+   */
+  readonly spaceRows: ConfiguredToken[][] | null
+  readonly agentRows: ConfiguredToken[][] | null
+  readonly agentRowsByAgent: Readonly<Record<string, ConfiguredToken[][]>>
+  /** Extra blank rows between entries (`row_gap`). */
+  readonly spacesGap: number
+  readonly agentsGap: number
 }
 
 /** Paint one row edge to edge in `base`, so a card's tint covers its gaps too. */
@@ -461,7 +479,8 @@ export function renderSidebar(
     limit: area.y + area.height,
     width: area.width,
     hues: workspaceHues(workspaces.map((workspace) => workspace.workspaceId)),
-    navigateCursor: options.navigateCursor ?? null
+    navigateCursor: options.navigateCursor ?? null,
+    ...stripRows(options.rows ?? DEFAULT_CONFIG.ui.sidebarRows)
   }
   const summaries = options.summaries ?? NO_SUMMARIES
 
@@ -480,7 +499,10 @@ export function renderSidebar(
   for (const entry of worktreeEntries(workspaces, options.worktreeGroups ?? {}, collapsed, state.activeWorkspaceId)) {
     if (y >= strip.limit) break
     // herdr: a child checkout follows its parent with no gap.
-    if (!first && !entry.indented) y = blankRow(strip, y, palette.card)
+    if (!first && !entry.indented) {
+      y = blankRow(strip, y, palette.card)
+      for (let gap = 0; gap < strip.spacesGap; gap += 1) y = blankRow(strip, y, palette.card)
+    }
     first = false
     y = workspaceEntry(strip, state, entry.workspace, y, summaries, hoverEnabled, entry)
   }
@@ -635,65 +657,69 @@ function workspaceEntry(
     strip.hits.groupToggles.push({ x: toggleX, y, key: tree.toggle.key })
   }
 
-  // The dot leads the name, in the workspace's own hue. Its *shape* is the state; the
-  // colour is whose state it is. A blocked workspace is also the top row of the agents
-  // card below, where the word `blocked` is red — so the colour that means urgency is
-  // spent once, in the place that exists to answer "what needs me".
-  const dot = agentGlyph(workspaceAgentStatus(state, workspace.workspaceId))
-  if (dot !== null) put(strip, DOT_X, y, dot, tint(base, hue))
+  if (strip.spaceRows !== null) {
+    y = workspaceTokenRows(strip, state, workspace, y, summaries, base, hue, active, hoverEnabled, tree, markRow)
+  } else {
+    // The dot leads the name, in the workspace's own hue. Its *shape* is the state; the
+    // colour is whose state it is. A blocked workspace is also the top row of the agents
+    // card below, where the word `blocked` is red — so the colour that means urgency is
+    // spent once, in the place that exists to answer "what needs me".
+    const dot = agentGlyph(workspaceAgentStatus(state, workspace.workspaceId))
+    if (dot !== null) put(strip, DOT_X, y, dot, tint(base, hue))
 
-  // The pane count and the `x` are the chrome nobody looks at and everybody pays for:
-  // occasionally useful and permanently present is the worst trade in a narrow strip.
-  // They appear on one row, and the name's room shrinks by exactly what they take.
-  const chromeHere = hoverEnabled ? y === strip.hoverRow : active
-  let reserved = 0
-  if (chromeHere) {
-    // Closing the last workspace empties the session and quits, which is `C-b q`'s job
-    // and not something a stray click on a sidebar row should do.
-    const closable = state.workspaceOrder.length > 1
-    const chrome = `${countPanes(state, workspace.workspaceId)}${closable ? ' x' : ''}`
-    // One column of gap before it, and `RIGHT_PAD` after it, like every other row.
-    reserved = chrome.length + 1
-    put(strip, strip.width - RIGHT_PAD - chrome.length, y, chrome, weight(base, ATTR_DIM))
-    if (closable) {
-      const closeX = strip.area.x + strip.width - RIGHT_PAD - 2
-      hits.workspaceCloseSpans.push({ x: closeX, end: closeX + 2, y, workspaceId: workspace.workspaceId })
+    // The pane count and the `x` are the chrome nobody looks at and everybody pays for:
+    // occasionally useful and permanently present is the worst trade in a narrow strip.
+    // They appear on one row, and the name's room shrinks by exactly what they take.
+    const chromeHere = hoverEnabled ? y === strip.hoverRow : active
+    let reserved = 0
+    if (chromeHere) {
+      // Closing the last workspace empties the session and quits, which is `C-b q`'s job
+      // and not something a stray click on a sidebar row should do.
+      const closable = state.workspaceOrder.length > 1
+      const chrome = `${countPanes(state, workspace.workspaceId)}${closable ? ' x' : ''}`
+      // One column of gap before it, and `RIGHT_PAD` after it, like every other row.
+      reserved = chrome.length + 1
+      put(strip, strip.width - RIGHT_PAD - chrome.length, y, chrome, weight(base, ATTR_DIM))
+      if (closable) {
+        const closeX = strip.area.x + strip.width - RIGHT_PAD - 2
+        hits.workspaceCloseSpans.push({ x: closeX, end: closeX + 2, y, workspaceId: workspace.workspaceId })
+      }
     }
-  }
-  put(
-    strip,
-    BODY_X,
-    y,
-    truncate(workspaceTitle(workspace), bodyRoom(strip, reserved)),
-    weight(tint(base, hue), ATTR_BOLD)
-  )
-  hits.workspaceRows.set(y, workspace.workspaceId)
-  y += 1
-
-  // The branch, dimmed, under the name — the one fact about a workspace you cannot get
-  // from its title, and the reason a workspace list beats a list of directories. Only
-  // when it is known: no row is invented for a directory that is not a checkout.
-  const summary = summaries.get(workspace.workspaceId)
-  if (summary !== undefined && summary.isRepo && summary.branch.length > 0 && y < strip.limit) {
-    const counts = !summary.hasUpstream
-      ? ''
-      : `${summary.ahead > 0 ? ` ↑${summary.ahead}` : ''}${summary.behind > 0 ? ` ↓${summary.behind}` : ''}`
-    const line = `${summary.branch}${counts}${summary.dirty ? ` ${DIRTY_MARK}` : ''}`
-    const row = hovered(palette.card, y === strip.hoverRow)
-    paintRow(strip, y, row)
-    markRow(y, row)
-    const shown = truncate(line, bodyRoom(strip))
-    put(strip, BODY_X, y, shown, weight(row, ATTR_DIM))
-    // The mark is already drawn and already means *there is uncommitted work here*, so
-    // it is registered as a target rather than given a button of its own. Only when it
-    // survived truncation: a span over a column holding something else is a mis-click.
-    if (summary.dirty && shown.endsWith(DIRTY_MARK)) {
-      const at = strip.area.x + BODY_X + shown.length - DIRTY_MARK.length
-      hits.dirtySpans.push({ x: at, end: at + DIRTY_MARK.length, y, workspaceId: workspace.workspaceId })
-    }
-    // The same click target as the name above it: two rows, one workspace.
+    put(
+      strip,
+      BODY_X,
+      y,
+      truncate(workspaceTitle(workspace), bodyRoom(strip, reserved)),
+      weight(tint(base, hue), ATTR_BOLD)
+    )
     hits.workspaceRows.set(y, workspace.workspaceId)
     y += 1
+
+    // The branch, dimmed, under the name — the one fact about a workspace you cannot get
+    // from its title, and the reason a workspace list beats a list of directories. Only
+    // when it is known: no row is invented for a directory that is not a checkout.
+    const summary = summaries.get(workspace.workspaceId)
+    if (summary !== undefined && summary.isRepo && summary.branch.length > 0 && y < strip.limit) {
+      const counts = !summary.hasUpstream
+        ? ''
+        : `${summary.ahead > 0 ? ` ↑${summary.ahead}` : ''}${summary.behind > 0 ? ` ↓${summary.behind}` : ''}`
+      const line = `${summary.branch}${counts}${summary.dirty ? ` ${DIRTY_MARK}` : ''}`
+      const row = hovered(palette.card, y === strip.hoverRow)
+      paintRow(strip, y, row)
+      markRow(y, row)
+      const shown = truncate(line, bodyRoom(strip))
+      put(strip, BODY_X, y, shown, weight(row, ATTR_DIM))
+      // The mark is already drawn and already means *there is uncommitted work here*, so
+      // it is registered as a target rather than given a button of its own. Only when it
+      // survived truncation: a span over a column holding something else is a mis-click.
+      if (summary.dirty && shown.endsWith(DIRTY_MARK)) {
+        const at = strip.area.x + BODY_X + shown.length - DIRTY_MARK.length
+        hits.dirtySpans.push({ x: at, end: at + DIRTY_MARK.length, y, workspaceId: workspace.workspaceId })
+      }
+      // The same click target as the name above it: two rows, one workspace.
+      hits.workspaceRows.set(y, workspace.workspaceId)
+      y += 1
+    }
   }
 
   // Tabs are nested under the active workspace only. Listing every tab of every
@@ -819,7 +845,10 @@ function agentsCard(strip: Strip, state: SessionStateSnapshot, startY: number, h
   let first = true
   for (const entry of entries) {
     if (y >= strip.limit) break
-    if (!first) y = blankRow(strip, y, strip.palette.card)
+    if (!first) {
+      y = blankRow(strip, y, strip.palette.card)
+      for (let gap = 0; gap < strip.agentsGap; gap += 1) y = blankRow(strip, y, strip.palette.card)
+    }
     first = false
     y = agentEntry(strip, state, entry, y, hoverEnabled)
   }
@@ -849,6 +878,8 @@ function agentEntry(
   const { palette, hits } = strip
   let y = startY
   const hue = strip.hues.get(entry.workspaceId) ?? palette.sidebar.fg
+  const configured = strip.agentRowsByAgent[entry.agent] ?? strip.agentRows
+  if (configured !== null) return agentTokenRows(strip, state, entry, y, hoverEnabled, configured, hue)
 
   const base = hovered(palette.card, y === strip.hoverRow)
   paintRow(strip, y, base)
@@ -892,6 +923,155 @@ function agentEntry(
   put(strip, BODY_X + word.length, y, truncate(` · ${entry.agent}`, Math.max(0, room - word.length)), dim)
   hits.agentRows.set(y, { paneId: entry.paneId, workspaceId: entry.workspaceId })
   return y + 1
+}
+
+/** The strip's token rows from the config: `null` where it keeps herdr's defaults. */
+function stripRows(rows: SidebarRowsConfig): Pick<Strip, 'spaceRows' | 'agentRows' | 'agentRowsByAgent' | 'spacesGap' | 'agentsGap'> {
+  const defaults = DEFAULT_CONFIG.ui.sidebarRows
+  const byAgent: Record<string, ConfiguredToken[][]> = {}
+  for (const [agent, raw] of Object.entries(rows.agentsRowsByAgent)) byAgent[agent] = configuredRows(raw)
+  return {
+    spaceRows: isDefaultRows(rows.spacesRows, defaults.spacesRows) ? null : configuredRows(rows.spacesRows),
+    agentRows: isDefaultRows(rows.agentsRows, defaults.agentsRows) ? null : configuredRows(rows.agentsRows),
+    agentRowsByAgent: byAgent,
+    spacesGap: Math.max(0, Math.min(16, rows.spacesRowGap)),
+    agentsGap: Math.max(0, Math.min(16, rows.agentsRowGap))
+  }
+}
+
+/** herdr's per-kind token colours on one row's base. */
+function tokenStyles(palette: Palette, base: Style, hue: number, status: string | null): TokenStyles {
+  const dim = weight(base, ATTR_DIM)
+  const state = status === null ? undefined : palette.agent[status]
+  return {
+    icon: { glyph: agentGlyph(status) ?? ' ', style: tint(base, hue) },
+    stateText: state === undefined ? dim : tint(base, state.fg),
+    workspace: weight(tint(base, hue), ATTR_BOLD),
+    secondary: dim,
+    custom: dim,
+    separator: dim,
+    ahead: palette.agent['done'] === undefined ? dim : tint(base, palette.agent['done'].fg),
+    behind: palette.agent['blocked'] === undefined ? dim : tint(base, palette.agent['blocked'].fg)
+  }
+}
+
+/** Draw resolved token rows: the first from the dot column, the rest indented to the body. */
+function drawTokenRows(
+  strip: Strip,
+  startY: number,
+  rows: readonly (readonly ResolvedToken[])[],
+  rowBase: (y: number, index: number) => Style,
+  styles: (base: Style) => TokenStyles,
+  reservedFirst: number,
+  onRow: (y: number) => void
+): number {
+  let y = startY
+  const shown = rows.length > 0 ? rows : [[{ kind: 'state_icon', text: '', ahead: 0, behind: 0, style: {} } satisfies ResolvedToken]]
+  shown.forEach((tokens, index) => {
+    if (y >= strip.limit) return
+    const base = rowBase(y, index)
+    const x = index === 0 ? DOT_X : BODY_X
+    let cx = x
+    for (const span of tokenSpans(tokens, styles(base), Math.max(0, strip.width - x - RIGHT_PAD - (index === 0 ? reservedFirst : 0)))) {
+      put(strip, cx, y, span.text, span.style)
+      cx += stringWidth(span.text)
+    }
+    onRow(y)
+    y += 1
+  })
+  return y
+}
+
+/** herdr's `space_rows` for one workspace, in place of the fixed name + branch rows. */
+function workspaceTokenRows(
+  strip: Strip,
+  state: SessionStateSnapshot,
+  workspace: WorkspaceRecord,
+  startY: number,
+  summaries: ReadonlyMap<string, GitRepoSummary>,
+  firstBase: Style,
+  hue: number,
+  active: boolean,
+  hoverEnabled: boolean,
+  tree: WorktreeEntry | null,
+  markRow: (row: number, base: Style) => void
+): number {
+  const { palette, hits } = strip
+  const status = workspaceAgentStatus(state, workspace.workspaceId)
+  const summary = summaries.get(workspace.workspaceId)
+  // herdr: a grouped child drops every built-in git detail; its parent row has them.
+  const suppress = tree?.indented === true
+  const repo = summary !== undefined && summary.isRepo && summary.branch.length > 0 ? summary : null
+  const rows = resolveRows(strip.spaceRows ?? [], SPACE_TOKENS, {
+    workspace: workspaceTitle(workspace),
+    branch: suppress || repo === null ? null : repo.branch,
+    state_text: status ?? 'unknown'
+  }, suppress || repo === null || !repo.hasUpstream ? null : { ahead: repo.ahead, behind: repo.behind })
+  // The pane count and `x`, on the first row, as in the fixed layout.
+  let reserved = 0
+  if (hoverEnabled ? startY === strip.hoverRow : active) {
+    const closable = state.workspaceOrder.length > 1
+    const chrome = `${countPanes(state, workspace.workspaceId)}${closable ? ' x' : ''}`
+    reserved = chrome.length + 1
+    put(strip, strip.width - RIGHT_PAD - chrome.length, startY, chrome, weight(firstBase, ATTR_DIM))
+    if (closable) {
+      const closeX = strip.area.x + strip.width - RIGHT_PAD - 2
+      hits.workspaceCloseSpans.push({ x: closeX, end: closeX + 2, y: startY, workspaceId: workspace.workspaceId })
+    }
+  }
+  return drawTokenRows(strip, startY, rows, (y, index) => {
+    if (index === 0) return firstBase
+    const row = hovered(palette.card, y === strip.hoverRow)
+    paintRow(strip, y, row)
+    markRow(y, row)
+    return row
+  }, (base) => tokenStyles(palette, base, hue, status), reserved, (y) => hits.workspaceRows.set(y, workspace.workspaceId))
+}
+
+/** herdr's `agent_rows` for one agent (or its `rows_by_agent` override). */
+function agentTokenRows(
+  strip: Strip,
+  state: SessionStateSnapshot,
+  entry: AgentEntry,
+  startY: number,
+  hoverEnabled: boolean,
+  configured: readonly (readonly ConfiguredToken[])[],
+  hue: number
+): number {
+  const { palette, hits } = strip
+  const pane = paneById(state, entry.paneId)
+  const tabs = tabsOf(state, entry.workspaceId)
+  // The tab whose layout holds this pane (a layout leaf names its pane id).
+  const tab = tabs.find((candidate) => JSON.stringify(candidate.layout).includes(`"${entry.paneId}"`))
+  // herdr: the tab only when there is more than one, or it was named.
+  const tabLabel = tab !== undefined && (tabs.length > 1 || (tab.label !== null && tab.label.length > 0)) ? tabTitle(tab) : null
+  const title = entry.title.trim().length > 0 ? entry.title : null
+  const rows = resolveRows(configured, AGENT_TOKENS, {
+    workspace: workspaceNameOf(state, entry.workspaceId, entry.workspaceNumber),
+    tab: tabLabel,
+    pane: pane?.label ?? null,
+    agent: entry.agent,
+    terminal_title: title,
+    terminal_title_stripped: title === null ? null : strippedTerminalTitle(title),
+    // herdr's `sidebar_status_text`: idle and unknown both read `idle`.
+    state_text: entry.status === 'unknown' ? 'idle' : entry.status
+  })
+  let reserved = 0
+  const firstBase = hovered(palette.card, startY === strip.hoverRow)
+  paintRow(strip, startY, firstBase)
+  if (hoverEnabled ? startY === strip.hoverRow : entry.paneId === state.focusedPaneId) {
+    reserved = CHANGES_GLYPH.length + 1
+    const column = strip.width - RIGHT_PAD - CHANGES_GLYPH.length
+    put(strip, column, startY, CHANGES_GLYPH, weight(firstBase, ATTR_DIM))
+    hits.agentChangeSpans.push({ x: strip.area.x + column, end: strip.area.x + column + CHANGES_GLYPH.length, y: startY, paneId: entry.paneId })
+  }
+  return drawTokenRows(strip, startY, rows, (y, index) => {
+    if (index === 0) return firstBase
+    const row = hovered(palette.card, y === strip.hoverRow)
+    paintRow(strip, y, row)
+    return row
+  }, (base) => tokenStyles(palette, base, hue, entry.status), reserved,
+  (y) => hits.agentRows.set(y, { paneId: entry.paneId, workspaceId: entry.workspaceId }))
 }
 
 /**

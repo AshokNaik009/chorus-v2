@@ -218,7 +218,7 @@ export const METHODS: Readonly<Record<string, Handler>> = {
   'client.window_title.clear': (context, params) => sessionApi.windowTitle(context, params, false),
   'client_shell.surface.set': () => sessionApi.clientShellSurfaceSet(),
   'command.invoke': (context, params, requestId) => customCommands.commandInvoke(context, params, requestId),
-  'popup.close': () => sessionApi.popupClose(),
+  'popup.close': (context) => sessionApi.popupClose(context),
   'product_announcement.dismiss': (context, params) => sessionApi.productAnnouncementDismiss(context, params),
   'release_notes.dismiss': (context, params) => sessionApi.releaseNotesDismiss(context, params),
 
@@ -502,13 +502,11 @@ export const METHODS: Readonly<Record<string, Handler>> = {
     const paneId = paneOf(context, params)
     if (context.model.runtime.state.focusedPaneId !== paneId) throw new RequestError('stale_pane_target', 'pane is no longer focused')
     try {
-      // herdr opens `${EDITOR:-vi}` on a temp file of the scrollback in an overlay pane
-      // and removes the file when the editor exits. No overlay panes yet (phase 17), so
-      // a focused, zoomed split, as the TUI's `pane.edit-scrollback` command does.
+      // herdr opens `${EDITOR:-vi}` on a temp file of the scrollback in its popup and
+      // removes the file when the editor exits.
       const written = model.paneEditScrollback(context.model, { paneId })
       const script = `scrollback_file=${shellQuote(written.path)}; eval "\${EDITOR:-vi} \\"\\$scrollback_file\\""; status=$?; rm -f "$scrollback_file"; exit $status`
-      model.paneSplit(context.model, { targetPaneId: paneId, direction: 'right', focus: true, command: '/bin/sh', args: ['-c', script] })
-      model.paneZoom(context.model, { mode: 'on' })
+      context.model.runtime.openPopup({ command: '/bin/sh', args: ['-c', script], title: 'scrollback' })
     } catch (error) {
       throw new RequestError('scrollback_editor_failed', error instanceof Error ? error.message : String(error))
     }

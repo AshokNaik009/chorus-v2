@@ -29,6 +29,7 @@ import {
   paneIds,
   restoreState,
   serializeState,
+  popupBox,
   type Action,
   type ActionResult,
   type AppStateOptions,
@@ -39,6 +40,7 @@ import {
 import type {
   ClaudeModsStatus,
   PaneRecord,
+  PopupRecord,
   SessionStateSnapshot,
   TabRecord,
   WireLayoutNode,
@@ -214,7 +216,30 @@ export class SessionRuntime {
       this.schedulePersist()
       this.options.onChange?.(this.state.revision)
     }
+    if (this.overlays.size > 0) this.restoreOverlays()
     return result
+  }
+
+  /**
+   * herdr's `overlay_panes`: a pane opened over the focused one (a `pane` custom
+   * command, a plugin's `overlay` placement), with the focus and zoom it displaced.
+   */
+  private readonly overlays = new Map<string, { focus: string | null; zoomed: boolean }>()
+
+  /** Remember what an overlay pane displaced; restored when the pane goes. */
+  noteOverlay(paneId: string, previous: { focus: string | null; zoomed: boolean }): void {
+    if (this.state.panes.has(paneId)) this.overlays.set(paneId, previous)
+  }
+
+  /** herdr's overlay close: the previous pane is focused again, zoomed as it was. */
+  private restoreOverlays(): void {
+    for (const [paneId, previous] of [...this.overlays]) {
+      if (this.state.panes.has(paneId)) continue
+      this.overlays.delete(paneId)
+      if (previous.focus === null || !this.state.panes.has(previous.focus)) continue
+      this.dispatch({ type: 'pane.focus', paneId: previous.focus })
+      this.dispatch({ type: 'pane.zoom', paneId: previous.focus, mode: previous.zoomed ? 'on' : 'off' })
+    }
   }
 
   private runEffects(effects: readonly Effect[]): void {
@@ -374,6 +399,12 @@ export class SessionRuntime {
    * other case and is left in place, marked exited, for the user to see and close.
    */
   noteSessionExit(sessionId: string): void {
+    // herdr: the popup closes when its process exits.
+    if (this.popup !== null && this.popup.sessionId === sessionId) {
+      this.popup = null
+      this.popupChanged()
+      return
+    }
     const pane = this.state.paneBySessionId(sessionId)
     if (!pane) return
     this.dispatch({ type: 'runtime.pane_exited', paneId: pane.id })
@@ -552,6 +583,70 @@ export class SessionRuntime {
   // Wire projection
   // -------------------------------------------------------------------------
 
+  /** herdr's popup pane: one at a time, not in any layout. See `PopupRecord`. */
+  private popup: PopupRecord | null = null
+
+  /** The pane area the last attached client reported (`client.viewport`), in cells. */
+  private clientArea: { cols: number; rows: number } | null = null
+
+  noteClientArea(cols: number, rows: number): void {
+    this.clientArea = { cols, rows }
+  }
+
+  /**
+   * Open the popup: a terminal session that belongs to no tab. herdr refuses a second
+   * while one is open ("popup already open"). The client sizes it to its box.
+   */
+  openPopup(options: {
+    command: string
+    args?: readonly string[]
+    cwd?: string
+    env?: Readonly<Record<string, string>>
+    title?: string | null
+    width?: number | string | null
+    height?: number | string | null
+  }): PopupRecord {
+    if (this.disposed) throw new Error('runtime disposed')
+    if (this.popup !== null) throw new Error('popup already open')
+    const focused = this.state.focusedPaneId === null ? undefined : this.state.panes.get(this.state.focusedPaneId)
+    // Start at the size the client will draw it at when one has said how large its pane
+    // area is: a program that reads the size once at startup would miss a later resize.
+    const box = this.clientArea === null
+      ? null
+      : popupBox({ width: options.width ?? null, height: options.height ?? null }, { x: 0, y: 0, width: this.clientArea.cols, height: this.clientArea.rows })
+    const session = this.sessions.create({
+      cols: Math.max(1, box?.inner.width ?? this.settings.cols),
+      rows: Math.max(1, box?.inner.height ?? this.settings.rows),
+      cwd: options.cwd ?? focused?.cwd ?? process.cwd(),
+      command: options.command,
+      ...(options.args === undefined || options.args.length === 0 ? {} : { args: [...options.args] }),
+      env: { ...(focused === undefined ? {} : this.paneEnv(focused)), ...(options.env ?? {}) }
+    })
+    this.popup = {
+      sessionId: session.id,
+      title: options.title !== undefined && options.title !== null && options.title.length > 0 ? options.title : 'popup',
+      width: options.width ?? null,
+      height: options.height ?? null
+    }
+    this.popupChanged()
+    return this.popup
+  }
+
+  /** Close the popup and end its process. False when none was open (herdr's `popup_not_open`). */
+  closePopup(): boolean {
+    const popup = this.popup
+    if (popup === null) return false
+    this.popup = null
+    this.sessions.remove(popup.sessionId)
+    this.popupChanged()
+    return true
+  }
+
+  private popupChanged(): void {
+    this.state.revision += 1
+    this.options.onChange?.(this.state.revision)
+  }
+
   snapshot(): SessionStateSnapshot {
     const workspaces: WorkspaceRecord[] = []
     const tabs: TabRecord[] = []
@@ -603,7 +698,8 @@ export class SessionRuntime {
       tabs,
       panes,
       activeWorkspaceId: this.state.activeWorkspaceId,
-      focusedPaneId: this.state.focusedPaneId
+      focusedPaneId: this.state.focusedPaneId,
+      popup: this.popup
     }
   }
 
@@ -634,6 +730,33 @@ export class SessionRuntime {
   /** Write one `key = value` into one `[section]`. See `writeThemeName`'s note. */
   writeSetting(section: string, key: string, literal: string): string | null {
     return this.writeConfigValue(section, key, literal)
+  }
+
+  /** Remove one `key = …` line from one `[section]`; the file is otherwise untouched. */
+  removeSetting(section: string, key: string): string | null {
+    const path = this.configPathOverride ?? this.options.configPath ?? null
+    if (path === null) return null
+    let text: string
+    try {
+      text = readFileSync(path, 'utf8')
+    } catch {
+      return path
+    }
+    const start = new RegExp(`^\\s*\\[${section}\\][^\\n]*\\n`, 'mu').exec(text)
+    if (start === null) return path
+    const head = text.slice(0, start.index + start[0].length)
+    const body = text.slice(head.length)
+    const next = /^\s*\[/mu.exec(body)
+    const inner = next === null ? body : body.slice(0, next.index)
+    const tail = next === null ? '' : body.slice(next.index)
+    const updated = inner.replace(new RegExp(`^\\s*${key}\\s*=[^\\n]*(?:\\n|$)`, 'mu'), '')
+    if (updated === inner) return path
+    try {
+      writeFileDurable(path, head + updated + tail, { backup: true })
+    } catch {
+      return null
+    }
+    return path
   }
 
   private writeConfigValue(section: string, key: string, literal: string): string | null {

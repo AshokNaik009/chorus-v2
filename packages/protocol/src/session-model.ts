@@ -113,6 +113,28 @@ export interface SessionStateSnapshot {
   readonly panes: readonly PaneRecord[]
   readonly activeWorkspaceId: string | null
   readonly focusedPaneId: string | null
+  /**
+   * herdr's popup: one floating terminal outside the layout tree, drawn by the client
+   * over everything and given every key. Absent or null when none is open.
+   */
+  readonly popup?: PopupRecord | null
+}
+
+/** An open popup. Sizes are herdr's: cells as a number, or a percentage like `"80%"`. */
+export interface PopupRecord {
+  readonly sessionId: string
+  readonly title: string
+  readonly width: number | string | null
+  readonly height: number | string | null
+}
+
+export interface PopupOpenParams {
+  readonly command: string
+  readonly args?: readonly string[]
+  readonly cwd?: string
+  readonly title?: string
+  readonly width?: number | string
+  readonly height?: number | string
 }
 
 /** Reference geometry for the three methods whose answer depends on rectangles. */
@@ -1051,9 +1073,12 @@ export interface ConfigSetThemeResult {
 }
 
 export interface ConfigSetParams {
-  /** A dotted config path, e.g. `sound.agent-done`. Only known keys are accepted. */
+  /**
+   * A dotted config path, e.g. `sound.agent-done`. Only known keys are accepted.
+   * `null` removes the line (a `keys.<action>` back to its default).
+   */
   readonly path: string
-  readonly value: boolean | number | string
+  readonly value: boolean | number | string | null
 }
 
 export interface ConfigSetResult {

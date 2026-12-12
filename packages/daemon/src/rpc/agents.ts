@@ -17,7 +17,7 @@
  */
 
 import { ErrorCodes } from '@leap-chorus/protocol'
-import { themeByName } from '@leap-chorus/core'
+import { HERDR_KEY_ACTIONS, themeByName } from '@leap-chorus/core'
 import type {
   AgentExplainResult,
   AgentReadResult,
@@ -205,9 +205,18 @@ const WRITABLE: Readonly<Record<string, 'boolean' | readonly string[]>> = {
 
 export function configSet(context: ModelContext, params: Params): ConfigSetResult {
   const path = requireString(params, 'path')
+  const value = params['value']
+  // Settings → shortcuts: one herdr action's keys, or `null` for its default again.
+  if (path.startsWith('keys.') && Object.hasOwn(HERDR_KEY_ACTIONS, path.slice('keys.'.length))) {
+    const key = path.slice('keys.'.length)
+    if (value === null) return { path: context.runtime.removeSetting('keys', key), config: null }
+    if (typeof value !== 'string' || value.trim().length === 0 || /[\n\r"\\]/u.test(value)) {
+      throw new RequestError(ErrorCodes.badRequest, `${path} must be a key binding such as "prefix+g"`)
+    }
+    return { path: context.runtime.writeSetting('keys', key, `"${value}"`), config: null }
+  }
   const kind = WRITABLE[path]
   if (kind === undefined) throw new RequestError(ErrorCodes.badRequest, `cannot set ${path}`)
-  const value = params['value']
   let literal: string
   if (kind === 'boolean') {
     if (typeof value !== 'boolean') throw new RequestError(ErrorCodes.badRequest, `${path} must be a boolean`)

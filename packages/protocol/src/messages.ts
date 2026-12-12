@@ -439,6 +439,10 @@ export interface AgentMethodMap {
 
   'config.set_theme': { params: ConfigSetThemeParams; result: ConfigSetThemeResult }
   'config.set': { params: ConfigSetParams; result: ConfigSetResult }
+  'popup.open': { params: import('./session-model.js').PopupOpenParams; result: { sessionId: string } }
+  'popup.close': { params: Record<string, never>; result: { closed: boolean } }
+  /** The attached client's pane area, in cells: what a popup is sized against. */
+  'client.viewport': { params: { cols: number; rows: number }; result: { ok: true } }
 
   'fs.list': { params: FsListParams; result: FsListResult }
 
@@ -538,6 +542,9 @@ export const AGENT_METHODS = [
   'agent.reload_manifests',
   'config.set_theme',
   'config.set',
+  'popup.open',
+  'popup.close',
+  'client.viewport',
   'fs.list',
   'search.files',
   'search.content',

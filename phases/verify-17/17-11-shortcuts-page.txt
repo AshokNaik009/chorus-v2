@@ -1,0 +1,109 @@
+PASS 17-11-shortcuts-page
+expected: Settings → shortcuts: click goto, Ctrl+B c shows 'takes prefix+c from new tab'; t saves goto = "prefix+t", C-b t opens Go To; ↺ resets to prefix+g
+
+--- evidence ---
+clicking 'goto' asks for keys: true
+Ctrl+B c shows the clash before saving: true
+a plain t is read as prefix+t (true); saved, row shows 'prefix+t ↺' (true); config:
+[terminal]
+default_shell = "/bin/sh"
+shell_mode = "non_login"
+
+[keys]
+goto = "prefix+t"
+C-b t now opens Go To: true
+clicking ↺ restores prefix+g (true); goto line gone from the file: true
+--- clash ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1               ╭────────────────────────────────────────────────────────────╮                       │
+                        │  settings                                                  │                       │
+ + new ▤ files ± changes│   shortcuts   theme   toasts   sound   integrations        │                       │
+                        │  goto → prefix+c                                           │                       │
+                        │  takes prefix+c from new tab · ↵ save anyway · esc cancel  │                       │
+                        │    help                    prefix+?                        │                       │
+                        │    settings                prefix+s                        │                       │
+                        │    new workspace           prefix+shift+n                  │                       │
+                        │    new worktree            prefix+shift+g                  │                       │
+                        │    open worktree           unset                           │                       │
+                        │    remove worktree         unset                           │                       │
+                        │    rename workspace        prefix+shift+w                  │                       │
+                        │    close workspace         prefix+shift+d                  │                       │
+                        │    workspace picker        prefix+w                        │                       │
+                        │  ▸ goto                    prefix+g                        │                       │
+                        │    detach                  prefix+q                        │                       │
+                        │    reload config           prefix+shift+r                  │                       │
+                        │    open notification targ… prefix+o                        │                       │
+                        │    previous workspace      unset                           │                       │
+                        │    next workspace          unset                           │                       │
+                        │    previous agent          unset                           │                       │
+                        │    next agent              unset                           │                       │
+                        │    new tab                 prefix+c                        │                       │
+                        │                                                            │                       │
+                        │  ↑↓ · ↵ set keys · r reset · tab section · esc close       │                       │
+                        ╰────────────────────────────────────────────────────────────╯                       │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+--- saved ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1               ╭────────────────────────────────────────────────────────────╮                       │
+                        │  settings                                                  │                       │
+ + new ▤ files ± changes│   shortcuts   theme   toasts   sound   integrations        │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │    help                    prefix+?                        │                       │
+                        │    settings                prefix+s                        │                       │
+                        │    new workspace           prefix+shift+n                  │                       │
+                        │    new worktree            prefix+shift+g                  │                       │
+                        │    open worktree           unset                           │                       │
+                        │    remove worktree         unset                           │                       │
+                        │    rename workspace        prefix+shift+w                  │                       │
+                        │    close workspace         prefix+shift+d                  │                       │
+                        │    workspace picker        prefix+w                        │                       │
+                        │  ▸ goto                    prefix+t                     ↺  │                       │
+                        │    detach                  prefix+q                        │                       │
+                        │    reload config           prefix+shift+r                  │                       │
+                        │    open notification targ… prefix+o                        │                       │
+                        │    previous workspace      unset                           │                       │
+                        │    next workspace          unset                           │                       │
+                        │    previous agent          unset                           │                       │
+                        │    next agent              unset                           │                       │
+                        │    new tab                 prefix+c                        │                       │
+                        │                                                            │                       │
+                        │  ↑↓ · ↵ set keys · r reset · tab section · esc close       │                       │
+                        ╰────────────────────────────────────────────────────────────╯                       │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                           goto: prefix+t  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1               ╭────────────────────────────────────────────────────────────╮                       │
+                        │  settings                                                  │                       │
+ + new ▤ files ± changes│   shortcuts   theme   toasts   sound   integrations        │                       │
+                        │                                                            │                       │
+                        │                                                            │                       │
+                        │    help                    prefix+?                        │                       │
+                        │    settings                prefix+s                        │                       │
+                        │    new workspace           prefix+shift+n                  │                       │
+                        │    new worktree            prefix+shift+g                  │                       │
+                        │    open worktree           unset                           │                       │
+                        │    remove worktree         unset                           │                       │
+                        │    rename workspace        prefix+shift+w                  │                       │
+                        │    close workspace         prefix+shift+d                  │                       │
+                        │    workspace picker        prefix+w                        │                       │
+                        │  ▸ goto                    prefix+g                        │                       │
+                        │    detach                  prefix+q                        │                       │
+                        │    reload config           prefix+shift+r                  │                       │
+                        │    open notification targ… prefix+o                        │                       │
+                        │    previous workspace      unset                           │                       │
+                        │    next workspace          unset                           │                       │
+                        │    previous agent          unset                           │                       │
+                        │    next agent              unset                           │                       │
+                        │    new tab                 prefix+c                        │                       │
+                        │                                                            │                       │
+                        │  ↑↓ · ↵ set keys · r reset · tab section · esc close       │                       │
+                        ╰────────────────────────────────────────────────────────────╯                       │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                                                 goto: prefix+g (default)  ? keys

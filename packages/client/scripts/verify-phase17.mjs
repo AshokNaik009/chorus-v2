@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pty from 'node-pty'
-import { PaneEmulator, resolveDaemonPaths, snapshotToText, spawnDetachedDaemon, probeDaemon, isProcessAlive } from '@leap-chorus/daemon'
+import { PaneEmulator, resolveDaemonPaths, snapshotToText, spawnDetachedDaemon, probeDaemon, isProcessAlive, herdrSocketPath } from '@leap-chorus/daemon'
+import { createConnection } from 'node:net'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const CLIENT = join(here, '..', 'dist', 'main.js')
@@ -47,7 +48,7 @@ async function waitForFile(path, timeoutMs) {
 }
 
 class Tui {
-  static async start({ cols = 110, rows = 30, config = '', home } = {}) {
+  static async start({ cols = 110, rows = 30, config = '', home, env: extraEnv = {} } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'v17-'))
     const homeDir = home ?? join(root, 'home')
     mkdirSync(homeDir, { recursive: true })
@@ -66,7 +67,8 @@ class Tui {
       SHELL: '/bin/bash',
       BASH_SILENCE_DEPRECATION_WARNING: '1',
       // Stands in for open / xdg-open: appends the URL to a file instead of opening a browser.
-      BROWSER: join(root, 'browser.sh')
+      BROWSER: join(root, 'browser.sh'),
+      ...extraEnv
     }
     writeFileSync(env.BROWSER, `#!/bin/sh\nprintf '%s' "$1" > '${join(root, 'browser.log')}'\n`, { mode: 0o755 })
     const daemonPid = spawnDetachedDaemon({ paths, env })
@@ -102,6 +104,24 @@ class Tui {
   async snapshot() {
     await this.emulator.write(new Uint8Array(0))
     return this.emulator.snapshot(0, 'active')
+  }
+
+  /** One request on herdr's socket (a JSON line each way), for methods the CLI has no command for. */
+  herdrRaw(method, params = {}) {
+    const path = herdrSocketPath(resolveDaemonPaths({ dataRoot: this.root }))
+    return new Promise((resolve) => {
+      const socket = createConnection(path)
+      let data = ''
+      socket.on('connect', () => socket.write(`${JSON.stringify({ id: 'verify', method, params })}\n`))
+      socket.on('data', (chunk) => {
+        data += chunk
+        if (data.includes('\n')) {
+          socket.end()
+          resolve(data.trim())
+        }
+      })
+      socket.on('error', (error) => resolve(`ERROR ${error.message}`))
+    })
   }
 
   get browserLog() {
@@ -799,6 +819,252 @@ await check('17-10-release-one', { config: `${SIMPLE}\n[keys.direct-bindings]\n"
   const goto = await tui.waitFor((s) => s.includes(' Go to '))
   note(`released ctrl+alt+r opens RESIZE: ${resize}; ctrl+alt+g still opens Go To: ${goto}`)
   return { ok: !resize && goto, expect: '[keys.direct-bindings] "C-A-r" = "" gives ctrl+alt+r back to the pane; the others stay' }
+})
+
+// ---- slice 11: Settings → shortcuts ------------------------------------------------
+
+await check('17-11-shortcuts-page', {}, async (tui, note) => {
+  tui.prefix('s')
+  await tui.waitFor((s) => s.includes(' shortcuts ') && s.includes('goto'))
+  const row = locateAt(await tui.screen(), 'goto ')
+  click(tui, row)
+  const asking = await tui.waitFor((s) => s.includes('goto: press the new keys'))
+  note(`clicking 'goto' asks for keys: ${asking}`)
+  tui.write('\x02')
+  await tui.waitFor((s) => s.includes('goto: Ctrl+B, then the key'))
+  tui.write('c')
+  const clash = await tui.waitFor((s) => s.includes('goto → prefix+c') && s.includes('takes prefix+c from new tab'))
+  const clashScreen = await tui.screen()
+  note(`Ctrl+B c shows the clash before saving: ${clash}`)
+  tui.write('\x1b')
+  await tui.waitFor((s) => !s.includes('goto → prefix+c'))
+  click(tui, locateAt(await tui.screen(), 'goto '))
+  await tui.waitFor((s) => s.includes('goto: press the new keys'))
+  tui.write('t')
+  const clean = await tui.waitFor((s) => s.includes('goto → prefix+t') && s.includes('no clashes'))
+  tui.write('\r')
+  const saved = await tui.waitFor((s) => /goto\s+prefix\+t\s+↺/.test(s))
+  const file = readFileSync(tui.configPath, 'utf8')
+  const written = /\[keys\]\ngoto = "prefix\+t"/.test(file)
+  note(`a plain t is read as prefix+t (${clean}); saved, row shows 'prefix+t ↺' (${saved}); config:\n${file}`)
+  const savedScreen = await tui.screen()
+  tui.write('\x1b')
+  await sleep(300)
+  tui.prefix('t')
+  const opens = await tui.waitFor((s) => s.includes(' Go to '))
+  note(`C-b t now opens Go To: ${opens}`)
+  tui.write('\x1b')
+  await sleep(300)
+  tui.prefix('s')
+  await tui.waitFor((s) => s.includes('goto'))
+  const reset = locateAt(await tui.screen(), '↺')
+  click(tui, reset)
+  const back = await tui.waitFor((s) => /goto\s+prefix\+g\s/.test(s) && !s.includes('↺'))
+  const after = readFileSync(tui.configPath, 'utf8')
+  note(`clicking ↺ restores prefix+g (${back}); goto line gone from the file: ${!/goto =/.test(after)}`)
+  note(`--- clash ---\n${clashScreen}`)
+  note(`--- saved ---\n${savedScreen}`)
+  return {
+    ok: asking && clash && clean && saved && written && opens && back && !/goto =/.test(after),
+    expect: "Settings → shortcuts: click goto, Ctrl+B c shows 'takes prefix+c from new tab'; t saves goto = \"prefix+t\", C-b t opens Go To; ↺ resets to prefix+g"
+  }
+})
+
+// ---- slice 6 leftover: drag sidebar rows ---------------------------------------------
+
+const labelsInOrder = (tui) => {
+  const out = tui.herdr('workspace', 'list')
+  try {
+    const list = JSON.parse(out).result.workspaces
+    return [...list].sort((a, b) => a.number - b.number).map((w) => w.label)
+  } catch {
+    return out
+  }
+}
+/** Press at `from`, drag through rows to `to`, release there. */
+const dragRow = async (tui, from, toRow) => {
+  tui.write(press(from.x, from.y))
+  const step = toRow < from.y ? -1 : 1
+  for (let y = from.y + step; y !== toRow + step; y += step) {
+    tui.write(drag(from.x, y))
+    await sleep(40)
+  }
+}
+
+await check('17-6-drag-workspace-row', {}, async (tui, note) => {
+  tui.herdr('workspace', 'create', '--label', 'beta')
+  tui.herdr('workspace', 'create', '--label', 'gamma')
+  tui.herdr('workspace', 'rename', '1', 'alpha')
+  await tui.waitFor((s) => s.includes('gamma') && s.includes('alpha'))
+  const before = labelsInOrder(tui)
+  const from = locateAt(await tui.screen(), 'gamma')
+  const to = locateAt(await tui.screen(), 'alpha')
+  await dragRow(tui, from, to.y)
+  const line = await tui.waitFor((s) => s.split('\n')[to.y - 1]?.includes('───'))
+  const lineScreen = await tui.screen()
+  tui.write(release(from.x, to.y))
+  await sleep(600)
+  const after = labelsInOrder(tui)
+  note(`order before: ${JSON.stringify(before)}; after dragging gamma onto alpha: ${JSON.stringify(after)}; drop line drawn above alpha: ${line}`)
+  note(`--- mid-drag ---\n${lineScreen}`)
+  return { ok: line && JSON.stringify(after) === JSON.stringify(['gamma', 'alpha', 'beta']), expect: 'dragging the gamma row above alpha shows an accent ─ drop line and reorders to gamma, alpha, beta (workspace.move)' }
+})
+
+await check('17-6-drag-worktree-group', {}, async (tui, note) => {
+  await tui.stop()
+  const base = mkdtempSync(join(tmpdir(), 'v17wt-'))
+  const repo = join(base, 'demo')
+  mkdirSync(repo)
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'v', GIT_AUTHOR_EMAIL: 'v@example.invalid', GIT_COMMITTER_NAME: 'v', GIT_COMMITTER_EMAIL: 'v@example.invalid' } })
+  git('init', '-q', '-b', 'main')
+  writeFileSync(join(repo, 'README'), 'demo\n')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const t = await Tui.start({ home: repo, config: `[worktrees]\ndirectory = "${join(base, 'wt')}"\n` })
+  try {
+    t.herdr('workspace', 'rename', '1', 'repo')
+    t.prefix('G')
+    await t.waitFor((s) => s.includes('↵ create and open'))
+    for (let i = 0; i < 40; i++) t.write('\x7f')
+    for (const c of 'feat') t.write(c)
+    t.write('\r')
+    await t.waitFor((s) => !s.includes('new worktree'), 10000)
+    t.herdr('workspace', 'create', '--label', 'plain', '--cwd', base)
+    await t.waitFor((s) => s.includes('plain') && s.includes('└─'), 8000)
+    const before = labelsInOrder(t)
+    const grouped = await t.screen()
+    const from = locateAt(grouped, 'repo')
+    const plain = locateAt(grouped, 'plain')
+    await dragRow(t, from, plain.y + 1)
+    await sleep(300)
+    const mid = await t.screen()
+    t.write(release(from.x, plain.y + 1))
+    await sleep(800)
+    const after = labelsInOrder(t)
+    const done = await t.screen()
+    note(`order before: ${JSON.stringify(before)}; after dragging the repo row below plain: ${JSON.stringify(after)}`)
+    note(`--- grouped ---\n${grouped}\n--- mid-drag ---\n${mid}\n--- after ---\n${done}`)
+    const ok = Array.isArray(after) && after[0] === 'plain' && after[1] === 'repo' && after.length === 3
+    return { ok, expect: 'dragging a worktree group\'s repo row below another workspace moves the repo and its checkout together (workspace.move_block)' }
+  } finally {
+    await t.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+// ---- slice 8: token-composed sidebar rows ----------------------------------------------
+
+const TOKENS = `[ui.sidebar.spaces]
+rows = [[{ token = "workspace", rules = [{ equals = "hideme", hide = true }] }, { token = "state_text", fg = "#ff0000" }], ["$missing"]]
+row_gap = 1
+
+[ui.sidebar.agents]
+rows = [["state_icon", "state_text"], ["workspace"]]
+
+[ui.sidebar.agents.rows_by_agent]
+codex = [["agent", "workspace"]]
+`
+
+await check('17-8-token-rows', { config: TOKENS }, async (tui, note) => {
+  tui.herdr('workspace', 'create', '--label', 'hideme')
+  tui.herdr('workspace', 'create', '--label', 'gamma')
+  tui.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'working', '--source', 'verify')
+  const spaces = await tui.waitFor((s) => /workspace 1 · working/.test(s) && /gamma · unknown/.test(s))
+  const screen = await tui.screen()
+  const lines = screen.split('\n')
+  const hidden = !lines.some((line) => line.includes('hideme'))
+  const rowOf = (text) => lines.findIndex((line) => line.includes(text))
+  const gap = rowOf('gamma · unknown') - rowOf('unknown') // hideme's row (only state_text left) to gamma's
+  const agents = await tui.waitFor((s) => s.includes('agents') && /● working|◐ working|working\s*$/m.test(s))
+  // Red state_text: the snapshot style of "working" on the workspace row.
+  const snap = await tui.snapshot()
+  const y = rowOf('workspace 1 · working')
+  let red = false
+  let x = 0
+  for (const run of snap.lines[y]?.runs ?? []) {
+    if (run.text?.includes('working') && run.fg === (0x1000000 | 0xff0000)) red = true
+    x += run.width
+  }
+  note(`spaces rows 'workspace 1 · working' / 'gamma · unknown': ${spaces}; 'hideme' hidden by its rule: ${hidden}; rows from hidden-name entry to gamma: ${gap}; state_text drawn #ff0000: ${red}`)
+  note(`agents card uses the custom rows: ${agents}`)
+  tui.herdr('pane', 'split', '--direction', 'right')
+  await sleep(400)
+  tui.herdr('pane', 'report-agent', 'w1:p2', '--agent', 'codex', '--state', 'idle', '--source', 'verify')
+  const byAgent = await tui.waitFor((s) => /codex · workspace 1/.test(s))
+  note(`codex uses rows_by_agent ('codex · workspace 1'): ${byAgent}`)
+  note(`--- screen ---\n${await tui.screen()}`)
+  return { ok: spaces && hidden && red && agents && byAgent, expect: 'custom spaces rows (workspace · state_text in #ff0000, a hide rule, a missing $token dropped, row_gap), agents rows, and a codex rows_by_agent override all render' }
+})
+
+// ---- slice 7: popups ------------------------------------------------------------------
+
+const POPUP = `[[keys.command]]
+key = "prefix+y"
+type = "popup"
+command = "echo popup-hello; read answer; echo got-$answer; sleep 1"
+width = "60%"
+height = 10
+`
+
+await check('17-7-popup-command', { config: POPUP }, async (tui, note) => {
+  tui.write('echo underneath\r')
+  await tui.waitFor((s) => s.includes('underneath'))
+  tui.prefix('y')
+  const shown = await tui.waitFor((s) => s.includes(' popup ') && s.includes('popup-hello'))
+  const screen = await tui.screen()
+  const lines = screen.split('\n')
+  const top = lines.findIndex((line) => line.includes(' popup '))
+  const bottom = lines.findIndex((line, y) => y > top && /└─+┘/.test(line))
+  note(`popup box '┌ popup ┐' with 'popup-hello': ${shown}; box rows ${top}..${bottom} (height ${bottom - top + 1}, asked 10)`)
+  for (const c of 'yes') tui.write(c)
+  tui.write('\r')
+  const typed = await tui.waitFor((s) => s.includes('got-yes'))
+  note(`typing reaches the popup, not the pane: ${typed}; pane line still 'underneath' only: ${!(await tui.screen()).includes('$ yes')}`)
+  const closed = await tui.waitFor((s) => !s.includes('popup-hello'), 6000)
+  note(`popup closes when its process exits: ${closed}`)
+  note(`--- with the popup ---\n${screen}`)
+  return { ok: shown && bottom - top + 1 === 10 && typed && closed, expect: '[[keys.command]] type = "popup" opens a floating 60%×10 box titled popup; keys go to it; it closes when the command exits' }
+})
+
+await check('17-7-popup-close-and-scrollback', { env: { EDITOR: 'less' } }, async (tui, note) => {
+  tui.write('seq 1 40\r')
+  await tui.waitFor((s) => s.includes('40'))
+  tui.prefix('e')
+  const editor = await tui.waitFor((s) => s.includes(' scrollback ') && /│1\s/.test(s))
+  const screen = await tui.screen()
+  note(`C-b e opens the scrollback in less inside a 'scrollback' popup: ${editor}`)
+  const second = await tui.herdrRaw('popup.close')
+  const gone = await tui.waitFor((s) => !s.includes(' scrollback '))
+  const again = await tui.herdrRaw('popup.close')
+  note(`herdr popup close: ${second.trim()} → closed: ${gone}; again: ${again.trim()}`)
+  note(`--- scrollback popup ---\n${screen}`)
+  return { ok: editor && gone && /"type":"ok"/.test(second) && again.includes('popup_not_open'), expect: "C-b e shows the scrollback in $EDITOR in a popup; herdr popup close closes it (ok), then answers popup_not_open" }
+})
+
+const OVERLAY = `[[keys.command]]
+key = "prefix+y"
+type = "pane"
+command = "echo overlay-hello; read answer"
+`
+
+await check('17-7-overlay-pane-restores', { config: OVERLAY }, async (tui, note) => {
+  tui.herdr('pane', 'split', '--direction', 'right')
+  await tui.waitFor((s) => s.includes('pane 2'))
+  tui.herdr('pane', 'focus', 'w1:p1')
+  await sleep(300)
+  const before = tui.herdr('pane', 'current')
+  tui.prefix('y')
+  const shown = await tui.waitFor((s) => s.includes('overlay-hello') && s.includes('[zoom]') && s.includes('3 panes'))
+  const overlayScreen = await tui.screen()
+  note(`C-b y covers the tab with the command's pane ('3 panes  [zoom]'): ${shown}`)
+  tui.write('\r')
+  const back = await tui.waitFor((s) => !s.includes('overlay-hello') && s.includes('pane 1') && s.includes('pane 2'))
+  const after = tui.herdr('pane', 'current')
+  const focusedBefore = /"pane_id":"([^"]+)"/.exec(before)?.[1]
+  const focusedAfter = /"pane_id":"([^"]+)"/.exec(after)?.[1]
+  note(`focused before: ${focusedBefore}; after the command exits: ${focusedAfter}; both panes drawn again (not zoomed): ${back}`)
+  note(`--- overlay ---\n${overlayScreen}`)
+  return { ok: shown && back && focusedBefore === 'w1:p1' && focusedAfter === 'w1:p1', expect: 'a type = "pane" command covers the tab zoomed; when it exits, the pane it covered (w1:p1) is focused again and the tab is unzoomed' }
 })
 
 // ---- summary ----------------------------------------------------------------------

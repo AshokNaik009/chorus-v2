@@ -1,0 +1,70 @@
+PASS 17-7-popup-command
+expected: [[keys.command]] type = "popup" opens a floating 60%×10 box titled popup; keys go to it; it closes when the command exits
+
+--- evidence ---
+popup box '┌ popup ┐' with 'popup-hello': true; box rows 10..19 (height 10, asked 10)
+typing reaches the popup, not the pane: true; pane line still 'underneath' only: true
+popup closes when its process exits: true
+--- with the popup ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$ echo underneath                                                             │
+                              │underneath                                                                    │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │               ┌─ popup ──────────────────────────────────────┐               │
+                              │               │popup-hello                                   │               │
+                              │               │                                              │               │
+                             ⋮│               │                                              │               │
+                             ⋮│               │                                              │               │
+                             ⋮│               │                                              │               │
+                              │               │                                              │               │
+                              │               │                                              │               │
+                              │               │                                              │               │
+                              │               └──────────────────────────────────────────────┘               │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$ echo underneath                                                             │
+                              │underneath                                                                    │
+ + new ▤ files ± changes menu │$                                                                             │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

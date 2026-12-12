@@ -6,9 +6,9 @@ ctrl+alt+r → RESIZE: true
 ctrl+alt+g → Go To: true
 ctrl+alt+w → NAVIGATE: true
 ctrl+alt+c → COPY: true
-{"id":"cli:request","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","number":2,"label":"2","focused":false,"pane_count":1,"agent_status":"unknown"},"root_pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-3198618fed03","focused":false,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
-before alt+1: {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-3198618fed03","focused":true,"revision":3,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
-after alt+1:  {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"s-5dcabc4f8bf2","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-iyqMSN/home"}}}
+{"id":"cli:request","result":{"type":"tab_created","tab":{"tab_id":"w1:t2","workspace_id":"w1","number":2,"label":"2","focused":false,"pane_count":1,"agent_status":"unknown"},"root_pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-86fe872acb6f","focused":false,"revision":2,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-HpaSdt/home"}}}
+before alt+1: {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p2","workspace_id":"w1","tab_id":"w1:t2","terminal_id":"s-86fe872acb6f","focused":true,"revision":3,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-HpaSdt/home"}}}
+after alt+1:  {"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w1:p1","workspace_id":"w1","tab_id":"w1:t1","terminal_id":"s-b55d431dd186","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-HpaSdt/home"}}}
 
 --- screen ---
  spaces                ⌕ find  1  2  +

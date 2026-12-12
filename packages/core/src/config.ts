@@ -145,7 +145,7 @@ export interface UiConfig {
   readonly sidebarRows: SidebarRowsConfig
 }
 
-/** herdr's sidebar token rows. Parsed and kept; nothing draws from them yet. */
+/** herdr's sidebar token rows, drawn by the client's `sidebar-tokens.ts`. */
 export interface SidebarRowsConfig {
   readonly agentsRowGap: number
   readonly agentsRows: unknown
@@ -293,7 +293,7 @@ export interface CustomCommandConfig {
   /** herdr's key notation, one or several; empty means it has no key (still invocable). */
   readonly key: readonly string[]
   readonly command: string
-  /** `shell` runs detached, `pane` in a zoomed split, `popup` likewise until phase 17, `plugin_action` a plugin action id. */
+  /** `shell` runs detached, `pane` in a zoomed split, `popup` in herdr's floating popup, `plugin_action` a plugin action id. */
   readonly type: 'shell' | 'pane' | 'popup' | 'plugin_action'
   readonly description: string | null
   /** Popup size: cells, or a percentage string (`"80%"`). */
@@ -791,11 +791,11 @@ const FIELDS: readonly FieldSpec[] = [
   f('ui.agent_panel_sort', E(['spaces', 'priority'], { workspaces: 'spaces' }), ['ui', 'agentPanelSort']),
   f('ui.agent_panel_scope', E(['current', 'all']), [], { parsed: 'retired by herdr; accepted and ignored' }),
   f('ui.status_indicators', E(['dots', 'symbols']), ['ui', 'statusIndicators']),
-  f('ui.sidebar.agents.row_gap', I(0, 65535), ['ui', 'sidebarRows', 'agentsRowGap'], { parsed: 'phase 17: sidebar rows are not token-composed yet' }),
-  f('ui.sidebar.agents.rows', { kind: 'token-rows' }, ['ui', 'sidebarRows', 'agentsRows'], { parsed: 'phase 17: sidebar rows are not token-composed yet' }),
-  f('ui.sidebar.agents.rows_by_agent', { kind: 'token-rows-map' }, ['ui', 'sidebarRows', 'agentsRowsByAgent'], { parsed: 'phase 17: sidebar rows are not token-composed yet' }),
-  f('ui.sidebar.spaces.row_gap', I(0, 65535), ['ui', 'sidebarRows', 'spacesRowGap'], { parsed: 'phase 17: sidebar rows are not token-composed yet' }),
-  f('ui.sidebar.spaces.rows', { kind: 'token-rows' }, ['ui', 'sidebarRows', 'spacesRows'], { parsed: 'phase 17: sidebar rows are not token-composed yet' }),
+  f('ui.sidebar.agents.row_gap', I(0, 65535), ['ui', 'sidebarRows', 'agentsRowGap']),
+  f('ui.sidebar.agents.rows', { kind: 'token-rows' }, ['ui', 'sidebarRows', 'agentsRows']),
+  f('ui.sidebar.agents.rows_by_agent', { kind: 'token-rows-map' }, ['ui', 'sidebarRows', 'agentsRowsByAgent']),
+  f('ui.sidebar.spaces.row_gap', I(0, 65535), ['ui', 'sidebarRows', 'spacesRowGap']),
+  f('ui.sidebar.spaces.rows', { kind: 'token-rows' }, ['ui', 'sidebarRows', 'spacesRows']),
   f('ui.accent', S, ['ui', 'accent']),
 
   // ---- herdr: [ui.toast], [ui.sound] -------------------------------------------------
@@ -1189,11 +1189,40 @@ function coerce(config: Record<string, unknown>, path: string, field: FieldSpec,
       if (raw.length > 16 || raw.some((row) => (row as unknown[]).length > 16)) {
         return fail(problems, 'out-of-range', path, `\`${path}\` allows at most 16 rows and 16 tokens per row`)
       }
+      {
+        const bad = unknownSidebarToken(path, raw as unknown[][])
+        if (bad !== null) return fail(problems, 'bad-value', path, bad)
+      }
       return raw
     case 'token-rows-map':
       if (!isRecord(raw)) return fail(problems, 'wrong-type', path, `\`${path}\` must be a table of token rows`)
+      for (const [agent, rows] of Object.entries(raw)) {
+        if (!Array.isArray(rows) || !rows.every(Array.isArray)) return fail(problems, 'wrong-type', path, `\`${path}.${agent}\` must be a list of token rows`)
+        const bad = unknownSidebarToken(path, rows as unknown[][])
+        if (bad !== null) return fail(problems, 'bad-value', path, bad)
+      }
       return { ...raw }
   }
+}
+
+/**
+ * herdr's `parse_sidebar_token`: a built-in name for that list, or `$name` (1–32 of
+ * `[A-Za-z0-9_-]`). The message is herdr's. Returns null when every token is known.
+ */
+function unknownSidebarToken(path: string, rows: readonly unknown[][]): string | null {
+  const builtins = path.includes('.agents.')
+    ? ['state_icon', 'state_text', 'machine', 'workspace', 'tab', 'pane', 'agent', 'terminal_title', 'terminal_title_stripped']
+    : ['state_icon', 'state_text', 'workspace', 'branch', 'git_status']
+  for (const row of rows) {
+    for (const token of row) {
+      const name = typeof token === 'string' ? token : isRecord(token) && typeof token['token'] === 'string' ? token['token'] : null
+      if (name === null) return `sidebar tokens are a name or a { token = … } table`
+      if (builtins.includes(name)) continue
+      if (!name.startsWith('$')) return `unknown sidebar token \`${name}\`; custom tokens must start with \`$\``
+      if (!/^\$[A-Za-z0-9_-]{1,32}$/u.test(name)) return `invalid custom sidebar token \`${name}\``
+    }
+  }
+  return null
 }
 
 function fail(problems: ConfigProblem[], kind: ConfigProblemKind, path: string, message: string): undefined {

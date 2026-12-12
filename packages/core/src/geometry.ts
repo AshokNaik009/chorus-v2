@@ -70,3 +70,28 @@ export function splitRect(r: Rect, direction: Direction, ratio: number): [Rect, 
 export function axisOf(direction: PaneDirection): Direction {
   return direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical'
 }
+
+/**
+ * herdr's `resolve_popup_geometry`: a popup's box inside the pane area. Sizes are cells
+ * or a percentage of the area, half of it by default, at least 6×4, centred; the
+ * terminal is one column narrower than the box's inside when there is room, as herdr's.
+ * Null when the area cannot hold the minimum box.
+ */
+export function popupBox(
+  size: { readonly width: number | string | null; readonly height: number | string | null },
+  area: Rect
+): { outer: Rect; inner: Rect } | null {
+  const resolve = (value: number | string | null, available: number, fallback: number, minimum: number): number => {
+    let cells = fallback
+    if (typeof value === 'number') cells = value
+    else if (typeof value === 'string' && /^\d{1,3}%$/u.test(value)) cells = Math.floor((available * Math.min(100, Number(value.slice(0, -1)))) / 100)
+    else if (typeof value === 'string' && /^\d+$/u.test(value)) cells = Number(value)
+    return Math.min(available, Math.max(minimum, cells))
+  }
+  const width = resolve(size.width, area.width, Math.max(6, Math.floor(area.width / 2)), 6)
+  const height = resolve(size.height, area.height, Math.max(4, Math.floor(area.height / 2)), 4)
+  if (width < 6 || height < 4) return null
+  const outer = { x: area.x + Math.floor((area.width - width) / 2), y: area.y + Math.floor((area.height - height) / 2), width, height }
+  const innerWidth = width - 2
+  return { outer, inner: { x: outer.x + 1, y: outer.y + 1, width: innerWidth <= 4 ? innerWidth : innerWidth - 1, height: height - 2 } }
+}

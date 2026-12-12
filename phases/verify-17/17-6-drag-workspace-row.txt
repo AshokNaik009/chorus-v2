@@ -1,0 +1,68 @@
+PASS 17-6-drag-workspace-row
+expected: dragging the gamma row above alpha shows an accent ─ drop line and reorders to gamma, alpha, beta (workspace.move)
+
+--- evidence ---
+order before: ["alpha","beta","gamma"]; after dragging gamma onto alpha: ["gamma","alpha","beta"]; drop line drawn above alpha: true
+--- mid-drag ---
+ spaces ────────────── ⌕ find  1  +
+  1   alpha                   ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+                              │$                                                                             │
+  2   beta                    │                                                                              │
+                              │                                                                              │
+▌ 3   gamma                   │                                                                              │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [3]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   gamma                   ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                                                             │
+                              │                                                                              │
+  2   alpha                   │                                                                              │
+                              │                                                                              │
+  3   beta                    │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

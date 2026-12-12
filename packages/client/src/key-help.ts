@@ -20,7 +20,7 @@ export type KeyHelpEntry = readonly [key: string, label: string]
 export type KeyHelpGroup = readonly [group: string, entries: readonly KeyHelpEntry[]]
 
 /** The labels every entry bound to `command` (or written under herdr's `keys.<action>`) has. */
-function labelsFor(keymap: ResolvedKeymap, action: string): string {
+export function labelsFor(keymap: ResolvedKeymap, action: string): string {
   const command = HERDR_KEY_ACTIONS[action]?.command ?? null
   const field = `keys.${action}`
   const fromField = keymap.entries.filter((entry) => entry.field === field)

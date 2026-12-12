@@ -1,0 +1,70 @@
+PASS 17-8-token-rows
+expected: custom spaces rows (workspace · state_text in #ff0000, a hide rule, a missing $token dropped, row_gap), agents rows, and a codex rows_by_agent override all render
+
+--- evidence ---
+spaces rows 'workspace 1 · working' / 'gamma · unknown': true; 'hideme' hidden by its rule: true; rows from hidden-name entry to gamma: 3; state_text drawn #ff0000: true
+agents card uses the custom rows: true
+codex uses rows_by_agent ('codex · workspace 1'): true
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1 workspace 1 · done        ╭─pane 1──────────────────────c ⌕ ◨ ⬓ ✕╮╭─pane 2─────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                     ││$                                     │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+  2 unknown                   │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+  3 gamma · unknown           │                                      ││                                      │
+                              │                                      ││                                      │
+ + new ▤ files ± changes menu │                                      ││                                      │
+                              │                                      ││                                      │
+ agents                       │                                      ││                                      │
+    codex · workspace 1      ⋮│                                      ││                                      │
+                             ⋮│                                      ││                                      │
+    ✓ done                   ⋮│                                      │⋮                                      │
+      workspace 1             │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                             «╰──────────────────────────────────────╯╰──────────────────────────────────────╯
+ leap-chorus  [1]  1  2 panes  claude: done  drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1 workspace 1 · done        ╭─pane 1──────────────────────c ⌕ ◨ ⬓ ✕╮╭─pane 2─────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                     ││$                                     │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+  2 unknown                   │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+  3 gamma · unknown           │                                      ││                                      │
+                              │                                      ││                                      │
+ + new ▤ files ± changes menu │                                      ││                                      │
+                              │                                      ││                                      │
+ agents                       │                                      ││                                      │
+    codex · workspace 1      ⋮│                                      ││                                      │
+                             ⋮│                                      ││                                      │
+    ✓ done                   ⋮│                                      │⋮                                      │
+      workspace 1             │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                             «╰──────────────────────────────────────╯╰──────────────────────────────────────╯
+ leap-chorus  [1]  1  2 panes  claude: done  drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

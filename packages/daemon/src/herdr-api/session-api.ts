@@ -222,8 +222,9 @@ export function clientShellSurfaceSet(): Result {
   throw fail('connection_local_only', 'client_shell.surface.set is only available through a client shell endpoint')
 }
 
-export function popupClose(): Result {
-  throw fail('popup_not_open', 'no popup is open')
+export function popupClose(context: HerdrContext): Result {
+  if (!context.model.runtime.closePopup()) throw fail('popup_not_open', 'no popup is open')
+  return { type: 'ok' }
 }
 
 export function productAnnouncementDismiss(_: HerdrContext, params: Params): Result {

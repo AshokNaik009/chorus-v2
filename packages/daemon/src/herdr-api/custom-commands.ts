@@ -15,11 +15,10 @@
  *   herdr's parent checks (`command_target_mismatch`).
  * - **Types.** `shell` runs detached in the focused pane's cwd with herdr's
  *   `HERDR_ACTIVE_*` variables; `pane` runs in a new split beside the focused pane,
- *   focused and zoomed (herdr's overlay pane); `popup` does the same until phase 17
- *   brings popups; `plugin_action` invokes the plugin action named by `command`.
- *
- * Divergence: herdr restores the previous focus and zoom when an overlay pane's command
- * exits; here the split simply closes with its process, as any pane does.
+ *   focused and zoomed (herdr's overlay pane); `popup` opens herdr's floating popup;
+ *   `plugin_action` invokes the plugin action named by `command`.
+ *   When an overlay pane's command exits, the pane it covered is focused again and
+ *   zoomed as it was (`SessionRuntime.noteOverlay`).
  */
 import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
@@ -220,10 +219,23 @@ async function execute(context: HerdrContext, command: CustomCommandConfig, requ
     })
     return
   }
-  // `pane` (and `popup` until phase 17): herdr's `spawn_pane_command`, a pane beside the
-  // focused one, focused and zoomed.
+  if (command.type === 'popup') {
+    // herdr's `spawn_popup_shell_command`: a floating box sized by `width` / `height`.
+    context.model.runtime.openPopup({
+      command: '/bin/sh',
+      args: ['-c', command.command],
+      env,
+      ...(cwd === undefined ? {} : { cwd }),
+      title: null,
+      width: command.width ?? null,
+      height: command.height ?? null
+    })
+    return
+  }
+  // `pane`: herdr's `spawn_pane_command`, a pane beside the focused one, focused and zoomed.
   const focused = context.model.runtime.state.focusedPaneId
   if (focused === null) throw new Error('no focused pane')
+  const zoomed = context.model.runtime.state.tabOfPane(focused)?.zoomed ?? false
   const split = model.paneSplit(context.model, {
     targetPaneId: focused,
     direction: 'right',
@@ -234,4 +246,5 @@ async function execute(context: HerdrContext, command: CustomCommandConfig, requ
     ...(cwd === undefined ? {} : { cwd })
   })
   model.paneZoom(context.model, { ...(split.paneId === undefined ? {} : { paneId: split.paneId }), mode: 'on' })
+  if (split.paneId !== undefined) context.model.runtime.noteOverlay(split.paneId, { focus: focused, zoomed })
 }

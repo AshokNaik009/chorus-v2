@@ -1,0 +1,69 @@
+PASS 17-7-overlay-pane-restores
+expected: a type = "pane" command covers the tab zoomed; when it exits, the pane it covered (w1:p1) is focused again and the tab is unzoomed
+
+--- evidence ---
+C-b y covers the tab with the command's pane ('3 panes  [zoom]'): true
+focused before: w1:p1; after the command exits: w1:p1; both panes drawn again (not zoomed): true
+--- overlay ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 2─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │overlay-hello                                                                 │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  3 panes  [zoom]        drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+ spaces                ⌕ find  1  +
+▌ 1   workspace 1             ╭─pane 1─────────────────────── ⌕ ◨ ⬓ ✕╮╭─pane 2─────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     › 1                     │$                                     ││$                                     │
+                              │                                      ││                                      │
+ + new ▤ files ± changes menu │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                             ⋮│                                      ││                                      │
+                             ⋮│                                      ││                                      │
+                             ⋮│                                      │⋮                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                              │                                      ││                                      │
+                             «╰──────────────────────────────────────╯╰──────────────────────────────────────╯
+ leap-chorus  [1]  1  2 panes                drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

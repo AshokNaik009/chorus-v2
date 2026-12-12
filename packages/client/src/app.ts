@@ -55,6 +55,7 @@ import {
   renderBlock,
   renderParagraph,
   span,
+  truncate,
   type BorderChars,
   type DiffSpan,
   type Rect,
@@ -64,6 +65,8 @@ import {
   COMMANDS,
   DEFAULT_CONFIG,
   HERDR_KEY_ACTIONS,
+  canonicalChord,
+  popupBox,
   prefixChords,
   resolveKeymap,
   splitBorders,
@@ -89,12 +92,13 @@ import {
   type Key,
   type MouseEvent
 } from '@leap-chorus/input'
-import { ATTR_INVERSE, ATTR_UNDERLINE, encodeWritePayload } from '@leap-chorus/protocol'
+import { ATTR_BOLD, ATTR_INVERSE, ATTR_UNDERLINE, encodeWritePayload } from '@leap-chorus/protocol'
 import {
   EMPTY_STATE,
   activeTab,
   activeWorkspace,
   paneById,
+  orderedWorkspaces,
   agentBadge,
   paneTitle,
   panesOf,
@@ -133,7 +137,8 @@ import type { HerdrWorktreeParams, HerdrWorktreeResult } from '@leap-chorus/prot
 import { optionComposedHint, SIMPLE_KEYS_NOTICE } from './simple-keys.js'
 import { CLIPBOARD_TOAST_MS, NotificationToasts, renderClipboardToast, renderNotificationCard } from './toasts.js'
 import { CopyMode, type CopyHost, type CopyMetrics } from './copy-mode.js'
-import { KeyHelp, keyHelpGroups } from './key-help.js'
+import { KeyHelp, keyHelpGroups, labelsFor } from './key-help.js'
+import type { ShortcutRow } from './shortcuts.js'
 import { GotoNavigator, type GotoOutcome } from './goto.js'
 import type { ExplorerOutcome } from './explorer.js'
 import { SidebarPanels, panelSettings, type PanelOutcome, type ViewId } from './panel.js'
@@ -176,10 +181,12 @@ import {
   renderStatusBar,
   type StatusContent,
   renderTabBar,
+  worktreeEntries,
   type HitRegions,
   type Palette
 } from './chrome.js'
 import { blitSnapshot, snapshotCursor } from './frame.js'
+import { drawPanel } from './overlay.js'
 
 /** Frame budget. 16 ms is one 60 Hz frame; PHASE-2's p99 target is the same number. */
 export const FRAME_INTERVAL_MS = 16
@@ -428,6 +435,14 @@ export class TuiApp {
     /** Set once the pointer actually moves, which is what separates a drag from a click. */
     moved: boolean
   } | null = null
+  /**
+   * A sidebar workspace row being dragged to a new place: herdr's `workspace.move`, or
+   * `workspace.move_block` for a worktree group. `before` is where it would land
+   * (undefined: the end); `line` the row the accent drop line is drawn on.
+   */
+  /** herdr's popup (`state.popup`): its terminal view, outside `views` because it is in no layout. */
+  private popupView: PaneView | null = null
+  private rowDrag: { workspaceId: string; moved: boolean; before: string | undefined; line: number } | null = null
   private status = ''
   private forceRepaint = true
   /** Where the last frame left the cursor, so an unchanged frame can write nothing. */
@@ -650,6 +665,12 @@ export class TuiApp {
     // herdr's `previous_pane_id`, for `last_pane`: the pane focused before this one.
     if (previous.focusedPaneId !== null && previous.focusedPaneId !== state.focusedPaneId) this.previousPaneId = previous.focusedPaneId
     this.ringForAgentChanges(previous, state)
+    const popupSession = state.popup?.sessionId ?? null
+    if (popupSession !== (this.popupView?.sessionId ?? null)) {
+      this.popupView = popupSession === null ? null : { snapshot: null, dirty: true, cols: 0, rows: 0, fetching: false, sessionId: popupSession }
+      if (popupSession !== null) void this.subscribe(popupSession)
+      this.invalidate()
+    }
     if (this.config.keys.preset === 'simple' && !this.simpleNoticeShown && state.focusedPaneId !== null) {
       const agent = paneById(state, state.focusedPaneId)?.agent
       if (agent !== null && agent !== undefined) {
@@ -973,6 +994,11 @@ export class TuiApp {
         return
       }
       case 'session.output': {
+        if (this.popupView !== null && this.popupView.sessionId === event.id) {
+          this.popupView.dirty = true
+          this.requestRender()
+          return
+        }
         const found = this.viewForSession(event.id)
         if (!found) return
         // The whole hidden-pane saving is here: mark, and do nothing else.
@@ -1232,6 +1258,14 @@ export class TuiApp {
     // A modal owns the keyboard, including the prefix: `C-b` inside settings should
     // not arm a command that acts on the session behind the dialog.
     if (this.settings !== null) {
+      // Setting a shortcut: the next keys are the binding, the prefix included.
+      if (this.settings.capturing) {
+        const input = key.name === 'escape' && key.modifiers === 0
+          ? { kind: 'escape' as const }
+          : isPrefix(this.keymap, key) ? { kind: 'prefix' as const } : { kind: 'key' as const, key }
+        await this.applySettingsOutcome(this.settings.shortcuts.captureKey(input))
+        return
+      }
       await this.applySettingsOutcome(this.settings.handleKey(key.name, key.char))
       return
     }
@@ -1295,6 +1329,18 @@ export class TuiApp {
         return
       }
       await this.runCommand(command)
+      return
+    }
+    // herdr's popup takes every key; the prefix still arms, so the multiplexer is
+    // never out of reach behind a program that will not exit.
+    if (this.popupView !== null && this.popupView.sessionId !== null) {
+      if (isPrefix(this.keymap, key)) {
+        this.prefixArmed = true
+        this.requestRender()
+        return
+      }
+      const bytes = encodeKey(key, this.popupView.snapshot?.keyboard ?? LEGACY_PROTOCOL)
+      if (bytes.length > 0) this.writeToSession(this.popupView.sessionId, bytes)
       return
     }
     const direct = this.keymap.table.resolve(key, 'direct')
@@ -1689,6 +1735,9 @@ export class TuiApp {
       await this.openNotificationTarget()
       return
     }
+    // Over the popup, the pointer belongs to it and to nothing underneath.
+    const popupBox = this.popupGeometry()
+    if (popupBox !== null && contains(popupBox.outer, mouse.column, mouse.row) && this.prompt === null && this.menu === null && this.confirm === null && this.settings === null) return
     if (this.prompt !== null) {
       if (mouse.kind !== 'down') return
       const area = promptArea(this.cols, this.rows)
@@ -1791,6 +1840,7 @@ export class TuiApp {
     }
     if (this.handleSidebarDrag(mouse)) return
     if (this.handlePreviewDrag(mouse)) return
+    if (await this.handleRowDrag(mouse)) return
     if (await this.handleDivider(mouse)) return
     if (await this.handlePanelClick(mouse)) return
     if (this.trackHover(mouse)) return
@@ -1831,6 +1881,81 @@ export class TuiApp {
     // a drag that wanders out of the pane it started in would otherwise deliver another
     // pane's coordinates to the focused one.
     this.writeToSession(view.sessionId, encoded)
+  }
+
+  /** The sidebar's top-level entries, in order, with the rows each one spans. */
+  private sidebarBlocks(): { workspaceId: string; members: string[]; top: number; bottom: number }[] {
+    const entries = worktreeEntries(orderedWorkspaces(this.state), this.worktreeGroups, this.collapsedGroups, this.state.activeWorkspaceId)
+    const rows = new Map<string, number[]>()
+    for (const [row, id] of this.hits.workspaceRows) rows.set(id, [...(rows.get(id) ?? []), row])
+    const blocks: { workspaceId: string; members: string[]; top: number; bottom: number }[] = []
+    for (const entry of entries) {
+      const span = rows.get(entry.workspace.workspaceId) ?? []
+      if (span.length === 0) continue
+      const top = Math.min(...span)
+      const bottom = Math.max(...span)
+      const last = blocks.at(-1)
+      if (entry.indented && last !== undefined) {
+        last.bottom = Math.max(last.bottom, bottom)
+        continue
+      }
+      // A group moves whole, its collapsed (undrawn) children included.
+      const key = entry.toggle?.key
+      const members = key === undefined
+        ? [entry.workspace.workspaceId]
+        : this.state.workspaceOrder.filter((id) => this.worktreeGroups[id]?.key === key)
+      blocks.push({ workspaceId: entry.workspace.workspaceId, members, top, bottom })
+    }
+    return blocks
+  }
+
+  /**
+   * herdr's sidebar drag: press a top-level workspace row, drag, release. The press
+   * still focuses the workspace (the click handler below does that); only movement
+   * makes it a drag. A child checkout is not draggable on its own — it lives under its
+   * repo.
+   */
+  private async handleRowDrag(mouse: MouseEvent): Promise<boolean> {
+    const drag = this.rowDrag
+    if (drag === null) {
+      if (mouse.kind !== 'down' || mouse.button !== 'left' || this.sidebarMode !== 'full') return false
+      const id = this.hits.workspaceRows.get(mouse.row)
+      if (id === undefined || this.hits.groupToggles.some((toggle) => toggle.y === mouse.row && mouse.column === toggle.x)) return false
+      if (this.sidebarBlocks().some((block) => block.workspaceId === id)) {
+        this.rowDrag = { workspaceId: id, moved: false, before: undefined, line: -1 }
+      }
+      return false
+    }
+    if (mouse.kind === 'drag') {
+      const blocks = this.sidebarBlocks()
+      let index = blocks.findIndex((block) => mouse.row <= Math.floor((block.top + block.bottom) / 2))
+      if (index < 0) index = blocks.length
+      const before = blocks[index]
+      drag.moved = true
+      drag.before = before?.workspaceId
+      drag.line = before !== undefined ? before.top - 1 : (blocks.at(-1)?.bottom ?? mouse.row) + 1
+      this.requestRender()
+      return true
+    }
+    if (mouse.kind === 'up') {
+      this.rowDrag = null
+      if (!drag.moved) return true
+      this.requestRender()
+      const block = this.sidebarBlocks().find((entry) => entry.workspaceId === drag.workspaceId)
+      if (block === undefined || (drag.before !== undefined && block.members.includes(drag.before))) return true
+      if (block.members.length > 1) {
+        await this.call('workspace.move_block', {
+          workspaceIds: block.members,
+          ...(drag.before === undefined ? {} : { beforeWorkspaceId: drag.before })
+        })
+      } else {
+        const rest = this.state.workspaceOrder.filter((id) => id !== drag.workspaceId)
+        const insertIndex = drag.before === undefined ? rest.length : rest.indexOf(drag.before)
+        await this.call('workspace.move', { workspaceId: drag.workspaceId, insertIndex })
+      }
+      return true
+    }
+    return mouse.kind !== 'move'
   }
 
   /**
@@ -1924,31 +2049,47 @@ export class TuiApp {
    * because that two-step is the thing newcomers do not know and a list that wrote
    * `C-b %` would assume they already did.
    */
-  private keyReference(): { chord: string; summary: string }[] {
-    const summaries = new Map(COMMANDS.map((command) => [command.name, command.summary]))
-    const prefix = describeChord(prefixChords(this.config)[0] ?? 'C-b')
-    const rows: { chord: string; summary: string }[] = [
-      { chord: prefix, summary: 'the prefix: press it, let go, then the key below' }
-    ]
-    const summary = (command: string): string => {
-      const [stem, argument] = command.split(':') as [string, string | undefined]
-      if (stem === 'tab.switch') return `Switch to tab ${argument}`
-      if (stem === 'workspace.switch') return `Switch to workspace ${argument}`
-      if (stem === 'agent.focus') return `Focus agent ${argument}`
-      if (stem === 'custom.command') {
-        const custom = this.config.keys.commands[Number(argument)]
-        return custom?.description ?? custom?.command ?? command
+  /**
+   * The shortcuts page's rows: every herdr action a key can be set for (navigate mode's
+   * keys and the 1..9 families are left to the config file), named as herdr names them.
+   */
+  private shortcutRows(): ShortcutRow[] {
+    const keymap = resolveKeymap(this.config)
+    return Object.entries(HERDR_KEY_ACTIONS)
+      .filter(([, action]) => action.kind === undefined && action.command !== null)
+      .map(([action]) => ({
+        action,
+        label: action.replaceAll('_', ' '),
+        keys: labelsFor(keymap, action),
+        userSet: this.config.keys.actions[action] !== undefined
+      }))
+  }
+
+  /**
+   * What setting `action` to `binding` would collide with, in herdr's own words: the
+   * keymap is resolved with the change in place, so this is the rule that will apply
+   * once it is saved, not a guess at it.
+   */
+  private shortcutClash(action: string, binding: string): string | null {
+    const field = `keys.${action}`
+    const next: Config = {
+      ...this.config,
+      keys: { ...this.config.keys, actions: { ...this.config.keys.actions, [action]: [binding] } }
+    }
+    const before = resolveKeymap(this.config)
+    const after = resolveKeymap(next)
+    const known = new Set(before.problems.map((problem) => problem.message))
+    const fresh = after.problems.find((problem) => !known.has(problem.message))
+    if (fresh !== undefined) return fresh.message
+    for (const mine of after.entries.filter((entry) => entry.field === field)) {
+      const taken = before.entries.find((entry) => entry.field !== field && entry.dispatch === mine.dispatch &&
+        canonicalChord(entry.chord) === canonicalChord(mine.chord))
+      if (taken !== undefined) {
+        const owner = taken.field.startsWith('keys.') ? taken.field.slice('keys.'.length).replaceAll('_', ' ') : taken.field
+        return `takes ${mine.label} from ${owner}`
       }
-      if (stem === 'herdr.unported') return `${argument ?? ''}: ${HERDR_KEY_ACTIONS[argument ?? '']?.pending ?? 'not in herdr-ts yet'}`
-      return summaries.get(command) ?? command
     }
-    for (const entry of resolveKeymap(this.config).entries) {
-      if (entry.command === 'client.send-prefix' && entry.field === 'keys.prefix') continue
-      const chord = entry.dispatch === 'prefix' ? `${prefix} then ${describeChord(entry.chord)}` : describeChord(entry.chord)
-      rows.push({ chord, summary: summary(entry.command) })
-    }
-    rows.push({ chord: 'click / drag', summary: 'focus a pane, use the sidebar, drag a divider to resize' })
-    return rows
+    return null
   }
 
   /** Ask before something destructive, then do it. */
@@ -2001,6 +2142,23 @@ export class TuiApp {
         if (result?.config !== undefined) {
           this.applyConfig(result.config, [], [])
           if (this.settings !== null) this.settings.sound = { ...result.config.sound }
+        }
+        this.requestRender()
+        return
+      }
+      case 'save-shortcut':
+      case 'reset-shortcut': {
+        const value = outcome.kind === 'save-shortcut' ? outcome.binding : null
+        const result = (await this.call('config.set', { path: `keys.${outcome.action}`, value })) as {
+          config?: Config
+        } | null
+        if (result?.config !== undefined) {
+          this.applyConfig(result.config, [], [])
+          if (this.settings !== null) this.settings.shortcuts.rows = this.shortcutRows()
+          const keys = labelsFor(resolveKeymap(result.config), outcome.action)
+          this.setStatus(`${outcome.action.replaceAll('_', ' ')}: ${keys}${value === null ? ' (default)' : ''}`)
+        } else {
+          this.setStatus(`could not save ${outcome.action.replaceAll('_', ' ')}`)
         }
         this.requestRender()
         return
@@ -4424,7 +4582,8 @@ export class TuiApp {
         return
       }
       case 'client.settings': {
-        const dialog = new SettingsDialog(this.config.themeName, this.keyReference())
+        const dialog = new SettingsDialog(this.config.themeName, this.shortcutRows(),
+          (action, binding) => this.shortcutClash(action, binding), describeChord(prefixChords(this.config)[0] ?? 'C-b'))
         dialog.sound = { ...this.config.sound }
         dialog.toastDelivery = this.config.toast.delivery
         this.settings = dialog
@@ -4526,22 +4685,14 @@ export class TuiApp {
       }
       case 'pane.edit-scrollback': {
         // herdr writes the scrollback to a temp file and opens `${EDITOR:-vi}` on it in
-        // an overlay pane, removing the file when the editor exits. There is no overlay
-        // pane here until phase 17, so the editor gets a focused, zoomed split instead;
-        // the shell line is herdr's (`src/platform/macos.rs` `scrollback_editor_argv`).
+        // its popup, removing the file when the editor exits; the shell line is herdr's
+        // (`src/platform/macos.rs` `scrollback_editor_argv`).
         const paneId = this.state.focusedPaneId
         if (paneId === null) return
         const written = (await this.call('pane.edit_scrollback', { paneId })) as PaneEditScrollbackResult | null
         if (written === null) return
         const script = `scrollback_file=${shellQuote(written.path)}; eval "\${EDITOR:-vi} \\"\\$scrollback_file\\""; status=$?; rm -f "$scrollback_file"; exit $status`
-        const split = await this.call('pane.split', {
-          targetPaneId: paneId,
-          direction: 'right',
-          focus: true,
-          command: '/bin/sh',
-          args: ['-c', script]
-        })
-        if (split !== null) await this.call('pane.zoom', { mode: 'on' })
+        await this.call('popup.open', { command: '/bin/sh', args: ['-c', script], title: 'scrollback' })
         return
       }
       case 'pane.clear': {
@@ -4694,7 +4845,8 @@ export class TuiApp {
 
     try {
       const visible = this.visiblePanes()
-      const fetched = await this.syncVisiblePanes(visible)
+      this.reportViewport()
+      const fetched = await this.syncVisiblePanes(visible) + await this.syncPopup()
       const fetchMs = performance.now() - started
 
       const paintStarted = performance.now()
@@ -4790,8 +4942,20 @@ export class TuiApp {
             agentSort: this.config.ui.agentPanelSort,
             navigateCursor: this.mode === 'navigate' ? this.navigateCursor : null,
             worktreeGroups: this.worktreeGroups,
-            collapsedGroups: this.collapsedGroups
+            collapsedGroups: this.collapsedGroups,
+            rows: this.config.ui.sidebarRows
           })
+          // herdr's accent drop line, where a dragged workspace would land.
+          const drop = this.rowDrag
+          if (drop !== null && drop.moved && drop.line >= sidebar.y && drop.line < sidebar.y + sidebar.height) {
+            // Above the first workspace the only row is the `spaces` header: keep its
+            // label and `⌕ find`, and draw the line between them.
+            const onHeader = drop.line === sidebar.y
+            const x0 = onHeader ? sidebar.x + ' spaces '.length : sidebar.x + 1
+            const x1 = onHeader && this.hits.findButton !== null ? this.hits.findButton.x - 1 : sidebar.x + sidebar.width - 1
+            this.back.writeString(x0, drop.line, '─'.repeat(Math.max(0, x1 - x0)),
+              { ...this.palette.focusBorder, bg: this.palette.card.bg }, x1)
+          }
         }
       }
       // Grips last among the pane chrome, so they sit on top of the borders they
@@ -4812,6 +4976,20 @@ export class TuiApp {
           segments: right.segments(zoomed),
           separator: right.separatorText()
         })
+      }
+      // herdr's popup floats over the panes and under every dialog, and has the cursor.
+      const popupBox = this.popupGeometry()
+      if (popupBox !== null && this.popupView !== null) {
+        const { outer, inner } = popupBox
+        drawPanel(this.back, outer, this.palette)
+        const title = ` ${this.state.popup?.title ?? 'popup'} `
+        this.back.writeString(outer.x + 2, outer.y, truncate(title, Math.max(0, outer.width - 4)), { ...this.palette.focusBorder, attrs: this.palette.focusBorder.attrs | ATTR_BOLD }, outer.x + outer.width - 2)
+        if (this.popupView.snapshot !== null) {
+          blitSnapshot(this.back, inner, this.popupView.snapshot)
+          cursor = snapshotCursor(inner, this.popupView.snapshot)
+        } else {
+          cursor = null
+        }
       }
       // The Changes overlay draws over the panes and the dock, and under every dialog:
       // a confirm or a prompt raised from it has to be readable on top of it.
@@ -5057,6 +5235,60 @@ export class TuiApp {
     if (this.copy !== null && !this.prefixArmed) return { label: 'COPY', style: { ...this.palette.status, attrs: this.palette.status.attrs | ATTR_INVERSE }, hint: this.copy.hint() }
     if (this.mode === 'resize') return { label: 'RESIZE', style: this.palette.mauve, hint: ' h/l width  j/k height  esc done' }
     return null
+  }
+
+  /**
+   * herdr's `resolve_popup_geometry`: sizes are cells or a percentage of the pane area,
+   * half of it by default, at least 6×4, centred; the terminal is one column narrower
+   * than the box's inside when there is room, as herdr's is.
+   */
+  private popupGeometry(): { outer: Rect; inner: Rect } | null {
+    const popup = this.state.popup
+    if (popup === null || popup === undefined) return null
+    return popupBox(popup, this.contentArea())
+  }
+
+  /** The pane area last reported to the daemon (`client.viewport`). */
+  private reportedArea = { cols: 0, rows: 0 }
+
+  /**
+   * Tell the daemon how large the pane area is, so a popup's process starts at the size
+   * its box will have: a program that reads the terminal size once at startup (less,
+   * an editor) can miss the resize that would otherwise follow the spawn.
+   */
+  private reportViewport(): void {
+    const area = this.contentArea()
+    if (area.width === this.reportedArea.cols && area.height === this.reportedArea.rows) return
+    this.reportedArea = { cols: area.width, rows: area.height }
+    void this.options.client.call('client.viewport', { cols: area.width, rows: area.height }).catch(() => undefined)
+  }
+
+  /** The popup's resize and snapshot, as `syncVisiblePanes` does for panes. */
+  private async syncPopup(): Promise<number> {
+    const view = this.popupView
+    const box = this.popupGeometry()
+    if (view === null || box === null || view.sessionId === null) return 0
+    const sessionId = view.sessionId
+    if (box.inner.width !== view.cols || box.inner.height !== view.rows) {
+      view.cols = box.inner.width
+      view.rows = box.inner.height
+      view.dirty = true
+      await this.options.client.call('session.resize', { id: sessionId, cols: Math.max(1, view.cols), rows: Math.max(1, view.rows) }).catch(() => undefined)
+    }
+    if (!view.dirty || view.fetching) return 0
+    view.fetching = true
+    try {
+      const result = await this.options.client.call('session.snapshot', { id: sessionId })
+      if (this.popupView === view) {
+        view.snapshot = result.snapshot
+        view.dirty = false
+      }
+    } catch {
+      // Gone: its exit event closes the popup.
+    } finally {
+      view.fetching = false
+    }
+    return 1
   }
 
   /**

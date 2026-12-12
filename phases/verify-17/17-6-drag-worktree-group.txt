@@ -1,0 +1,130 @@
+PASS 17-6-drag-worktree-group
+expected: dragging a worktree group's repo row below another workspace moves the repo and its checkout together (workspace.move_block)
+
+--- evidence ---
+order before: ["repo","feat","plain"]; after dragging the repo row below plain: ["plain","repo","feat"]
+--- grouped ---
+ spaces                ⌕ find  1  +
+  1   repo                   ▾╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+      main                    │$                                                                             │
+▌└─   workspace 2             │                                                                              │
+▌     feat                    │                                                                              │
+▌     › 1                     │                                                                              │
+                              │                                                                              │
+  3   plain                   │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [2]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+--- mid-drag ---
+ spaces                ⌕ find  1  +
+▌ 1   repo                   ▾╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+▌     main                    │$                                                                             │
+▌     › 1                     │                                                                              │
+ └─   workspace 2             │                                                                              │
+      feat                    │                                                                              │
+                              │                                                                              │
+  3   plain                   │                                                                              │
+ ──────────────────────────── │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [1]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+--- after ---
+ spaces                ⌕ find  1  +
+  1   plain                   ╭─pane 1─────────────────────────────────────────────────────────────── ⌕ ◨ ⬓ ✕╮
+                              │$                                                                             │
+▌ 2   repo                   ▾│                                                                              │
+▌     main                    │                                                                              │
+▌     › 1                     │                                                                              │
+ └─   workspace 3             │                                                                              │
+      feat                    │                                                                              │
+                              │                                                                              │
+ + new ▤ files ± changes menu │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                             ⋮│                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                              │                                                                              │
+                             «╰──────────────────────────────────────────────────────────────────────────────╯
+ leap-chorus  [2]  1  1 pane                 drag to copy · right-click a workspace · Ctrl+B for keys  ? keys
+
+--- screen ---
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

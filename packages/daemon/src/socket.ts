@@ -676,6 +676,36 @@ export class DaemonServer {
         return agents.agentExplain(this.modelContext(), params)
       case 'agent.reload_manifests':
         return agents.agentReloadManifests(this.modelContext(), params)
+      case 'popup.open': {
+        const command = params['command']
+        if (typeof command !== 'string' || command.length === 0) throw new RequestError(ErrorCodes.badRequest, 'popup.open needs a command')
+        const args = Array.isArray(params['args']) ? params['args'].filter((arg): arg is string => typeof arg === 'string') : []
+        const size = (value: unknown): number | string | null => (typeof value === 'number' || typeof value === 'string' ? value : null)
+        try {
+          const popup = this.runtime.openPopup({
+            command,
+            args,
+            ...(typeof params['cwd'] === 'string' ? { cwd: params['cwd'] } : {}),
+            title: typeof params['title'] === 'string' ? params['title'] : null,
+            width: size(params['width']),
+            height: size(params['height'])
+          })
+          return { sessionId: popup.sessionId }
+        } catch (error) {
+          throw new RequestError(ErrorCodes.badRequest, error instanceof Error ? error.message : String(error))
+        }
+      }
+      case 'popup.close':
+        return { closed: this.runtime.closePopup() }
+      case 'client.viewport': {
+        const cols = params['cols']
+        const rows = params['rows']
+        if (typeof cols !== 'number' || typeof rows !== 'number' || !Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) {
+          throw new RequestError(ErrorCodes.badRequest, 'client.viewport needs positive integer cols and rows')
+        }
+        this.runtime.noteClientArea(cols, rows)
+        return { ok: true }
+      }
       case 'config.set': {
         const result = agents.configSet(this.modelContext(), params)
         this.config = loadConfig(this.options.configPath === undefined ? {} : { path: this.options.configPath })

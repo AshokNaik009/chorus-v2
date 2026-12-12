@@ -12,8 +12,8 @@
  * - Our manifest reader does not run `[[events]]`, `[[startup]]` or `[[link_handlers]]`
  *   and drops a pane's `width`/`height` and an action's `contexts`; a plugin's
  *   `ignored` keys are reported as `warnings`, so a caller sees what will not run.
- * - `overlay` and `popup` placements open as a zoomed split (no overlay or popup
- *   surface until phase 17); `popup` still answers `ok`, as herdr's does.
+ * - `overlay` opens as a zoomed split that restores the covered pane's focus and zoom
+ *   when it closes; `popup` opens herdr's floating popup and answers `ok`, as herdr's.
  * - `build` steps are not kept in the registry, so `build` is omitted.
  */
 import { readFileSync } from 'node:fs'
@@ -633,6 +633,26 @@ export function pluginPaneOpen(context: HerdrContext, params: Params): Result {
   const command = programForCwd(program as string, plugin.root)
   const state = context.model.runtime.snapshot()
 
+  if (placement === 'popup') {
+    // herdr's popup: a floating box over the active pane, sized by width / height;
+    // answered `ok`, as herdr's is.
+    const size = (key: string): number | string | null => {
+      const value = params[key]
+      return typeof value === 'number' || typeof value === 'string' ? value : null
+    }
+    if (state.focusedPaneId === null) throw fail('no_active_pane', 'no active pane')
+    const invocation = invocationContext(context, 'plugin-pane', state.focusedPaneId)
+    try {
+      context.model.runtime.openPopup({
+        command, args, cwd, env: paneEnv(context, plugin, entry.id, invocation, params),
+        title: entry.title, width: size('width'), height: size('height')
+      })
+    } catch (error) {
+      throw fail('plugin_pane_open_failed', error instanceof Error ? error.message : String(error))
+    }
+    return { type: 'ok' }
+  }
+
   let paneId: string
   if (placement === 'tab') {
     let workspaceId: string
@@ -662,6 +682,7 @@ export function pluginPaneOpen(context: HerdrContext, params: Params): Result {
     } else if (state.focusedPaneId !== null) target = state.focusedPaneId
     else throw fail('no_active_pane', 'no active pane')
     const zoom = placement !== 'split'
+    const wasZoomed = context.model.runtime.state.tabOfPane(target)?.zoomed ?? false
     const invocation = invocationContext(context, 'plugin-pane', target)
     const created = openOrFail(() => model.paneSplit(context.model, {
       targetPaneId: target, direction: rawDirection ?? 'right', cwd, focus: focus || zoom, command,
@@ -669,10 +690,11 @@ export function pluginPaneOpen(context: HerdrContext, params: Params): Result {
     }))
     paneId = created.paneId as string
     if (zoom) model.paneZoom(context.model, { paneId, mode: 'on' })
+    // herdr's overlay: closing it focuses the pane it covered, zoomed as it was.
+    if (placement === 'overlay') context.model.runtime.noteOverlay(paneId, { focus: target, zoomed: wasZoomed })
   }
   model.paneRename(context.model, { paneId, label: entry.title })
   context.plugins().paneIndex.set(plugin.id, entry.id, paneId)
-  if (placement === 'popup') return { type: 'ok' }
   return { type: 'plugin_pane_opened', plugin_pane: pluginPaneInfo(context, paneId, { pluginId: plugin.id, entrypointId: entry.id }) }
 }
 

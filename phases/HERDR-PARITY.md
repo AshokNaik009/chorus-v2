@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 169 | 205 | 82% | 6 | 36 |
-| **All** | **390** | **427** | **91%** | | |
+| Config keys | 174 | 205 | 85% | 6 | 31 |
+| **All** | **395** | **427** | **93%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -448,11 +448,11 @@ load as aliases of the herdr key they match (noted on its row).
 | UI and sidebar | `ui.window_title` | **done** |  |
 | UI and sidebar | `ui.agent_panel_sort` | **done** |  |
 | UI and sidebar | `ui.status_indicators` | **done** |  |
-| UI and sidebar | `ui.sidebar.agents.row_gap` | parsed | phase 17: sidebar rows are not token-composed yet |
-| UI and sidebar | `ui.sidebar.agents.rows` | parsed | phase 17: sidebar rows are not token-composed yet |
-| UI and sidebar | `ui.sidebar.agents.rows_by_agent` | parsed | phase 17: sidebar rows are not token-composed yet |
-| UI and sidebar | `ui.sidebar.spaces.row_gap` | parsed | phase 17: sidebar rows are not token-composed yet |
-| UI and sidebar | `ui.sidebar.spaces.rows` | parsed | phase 17: sidebar rows are not token-composed yet |
+| UI and sidebar | `ui.sidebar.agents.row_gap` | **done** |  |
+| UI and sidebar | `ui.sidebar.agents.rows` | **done** |  |
+| UI and sidebar | `ui.sidebar.agents.rows_by_agent` | **done** |  |
+| UI and sidebar | `ui.sidebar.spaces.row_gap` | **done** |  |
+| UI and sidebar | `ui.sidebar.spaces.rows` | **done** |  |
 | UI and sidebar | `ui.accent` | **done** |  |
 | Notifications | `ui.toast.delivery` | **done** |  |
 | Notifications | `ui.toast.delay_seconds` | **done** |  |
@@ -503,5 +503,5 @@ load as aliases of the herdr key they match (noted on its row).
 Kept, not counted. Config keys here are not in herdr's config reference (three are herdr's own: two legacy keys it still reads, and `[[keys.command]]`, which its reference documents elsewhere); aliases of herdr keys are
 noted on the herdr key's row instead.
 
-- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `command.manifest`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `herdr.worktree`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
+- Methods: `agent.activity`, `agent.reload_manifests`, `agent.report`, `client.notification`, `client.window_title`, `command.manifest`, `config.changed`, `config.get`, `config.set`, `config.set_theme`, `daemon.info`, `daemon.shutdown`, `fs.list`, `git.branches`, `git.checkout`, `git.commit`, `git.diff`, `git.discard`, `git.drawer`, `git.stage`, `git.status`, `git.suggest`, `git.summary`, `git.sync`, `git.unstage`, `herdr.worktree`, `popup.open`, `preview.read`, `search.content`, `search.files`, `session.create`, `session.destroy`, `session.exit`, `session.get`, `session.kill`, `session.list`, `session.output`, `session.resize`, `session.subscribe`, `session.title`, `session.unsubscribe`, `session.write`, `state.changed`, `state.get`
 - Config keys: `general.cwd`, `general.mouse-hover`, `general.scroll-step`, `general.scrollback`, `keys.bindings`, `keys.command`, `keys.direct-bindings`, `keys.preset`, `sidebar.ai-commit`, `sidebar.dock`, `sidebar.follow-pane`, `sidebar.git-footer`, `sidebar.icons`, `sidebar.layout`, `sidebar.open-with`, `sidebar.preview`, `sidebar.remember-view`, `sound.agent-blocked`, `sound.agent-done`, `theme.agent-blocked`, `theme.agent-done`, `theme.agent-idle`, `theme.agent-working`, `theme.focus-border`, `theme.idle-border`, `theme.pane-title`, `theme.sidebar-active-bg`, `theme.sidebar-active-fg`, `theme.sidebar-bg`, `theme.sidebar-fg`, `theme.status-bg`, `theme.status-fg`, `theme.tab-active-bg`, `theme.tab-active-fg`, `theme.tab-idle-bg`, `theme.tab-idle-fg`, `ui.agent_panel_scope`, `ui.pane-borders`, `ui.pane-buttons`, `ui.sidebar`, `ui.status-bar`, `ui.tab-bar`, `ui.toast.enabled`

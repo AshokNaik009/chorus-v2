@@ -6,7 +6,7 @@ before: focused workspace [1]
 C-b g opened Go to: true
 /w2:p1 filtered to one terminal: true
 Enter focused workspace [2]
-{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w2:p1","workspace_id":"w2","tab_id":"w2:t1","terminal_id":"s-8c5c894d442e","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-6sAUyI/home"}}}
+{"id":"cli:pane:current","result":{"type":"pane_current","pane":{"pane_id":"w2:p1","workspace_id":"w2","tab_id":"w2:t1","terminal_id":"s-e6e379dc40e5","focused":true,"revision":4,"agent":null,"agent_status":"unknown","label":null,"title":null,"terminal_title":null,"cwd":"/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-CFeHSW/home"}}}
 --- screen at open ---
  spaces                ⌕ find  1  +
 ▌ ┌─ Go to ────────────────────────────────────────────────────────────────────────────────────────────────┐✕╮
@@ -34,7 +34,7 @@ Enter focused workspace [2]
   │                                                                                                        │ │
   │                                                                                                        │ │
   │ workspace 1 / 1 / w1:p1                                                                                │ │
-  │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-6sAUyI/home                                       │ │
+  │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17-CFeHSW/home                                       │ │
   │ ↑↓/j/k rows · ←→ workspace · / search · a/b/w/i/d filter · enter open · esc close                      │ │
   └────────────────────────────────────────────────────────────────────────────────────────────────────────┘─╯
  leap-chorus  [1]  1  2 panes                drag to copy · right-click a workspace · Ctrl+B for keys  ? keys

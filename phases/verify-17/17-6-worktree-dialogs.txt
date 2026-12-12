@@ -5,8 +5,8 @@ expected: C-b G shows herdr's new-worktree dialog; Enter creates feature/demo as
 C-b G opens 'new worktree' with herdr's buttons: true
 checkout preview follows the branch (…/demo/feature-demo): true
 git worktree list:
-/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-hvkOdd/demo                 cf0f968 [main]
-/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-hvkOdd/wt/demo/feature-demo cf0f968 [feature/demo]
+/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-3GSS5C/demo                 9187838 [main]
+/private/var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-3GSS5C/wt/demo/feature-demo 9187838 [feature/demo]
 a linked worktree workspace exists: true
 --- the dialog ---
  spaces                ⌕ find  1  +
@@ -22,10 +22,10 @@ a linked worktree workspace exists: true
                      │new worktree                                                      │                    │
                      │                                                                  │                    │
                      │ branch                                                           │                    │
-                     │ worktree/brave-harbor-3f60                                       │                    │
+                     │ worktree/brave-field-9190                                        │                    │
                      │                                                                  │                    │
                      │ checkout                                                         │                    │
-                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-hvkOdd/wt…│                    │
+                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-3GSS5C/wt…│                    │
                      │                                                                  │                    │
                      │                                                                  │                    │
                      │                 ↵ create and open     esc cancel                 │                    │
@@ -56,7 +56,7 @@ a linked worktree workspace exists: true
                      │ feature/demo                                                     │                    │
                      │                                                                  │                    │
                      │ checkout                                                         │                    │
-                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-hvkOdd/wt…│                    │
+                     │ /var/folders/86/g77g4m_13wx4yd4ynl9_jbjc0000gn/T/v17wt-3GSS5C/wt…│                    │
                      │                                                                  │                    │
                      │                                                                  │                    │
                      │                 ↵ create and open     esc cancel                 │                    │
