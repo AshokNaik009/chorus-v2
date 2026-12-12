@@ -9,8 +9,10 @@
  * by pane and pinned to the terminal (`sessionId`) they were recorded for: a pane whose
  * terminal is replaced starts empty, as herdr's new terminal does.
  *
- * Divergence, named: none of this is persisted, so a daemon restart forgets agent
- * names, metadata and tokens; herdr saves names with the session.
+ * What herdr saves with its session snapshot (`PaneSnapshot.agent_name`,
+ * `managed_agent_kind`, `agent_session`, `agent_resume`; `WorkspaceSnapshot.worktree_space`)
+ * is saved here too: `serialize` / `restore`, kept in the session file by the runtime.
+ * Tokens and presentation metadata are not saved, as herdr's are not.
  */
 import { identifyAgent } from '@leap-chorus/detect'
 import type { PaneRecord, SessionStateSnapshot } from '@leap-chorus/protocol'
@@ -200,6 +202,29 @@ type ManagedPhase =
 
 export interface AgentSessionInfo { source: string; agent: string; kind: 'id' | 'path'; value: string }
 
+/** herdr's `ReportedAgentResume`: the command an agent's own integration said resumes it. */
+export interface AgentResumeInfo { source: string; agent: string; argv: string[] }
+
+/** herdr's `PaneSnapshot` agent fields, per pane id. */
+export interface PersistedAgentPane {
+  agentName?: string
+  managedAgentKind?: string
+  agentSession?: AgentSessionInfo
+  agentResume?: AgentResumeInfo
+}
+
+/** The part of the book that survives a daemon restart. */
+export interface PersistedAgentBook {
+  panes: Record<string, PersistedAgentPane>
+  worktrees: Record<string, WorktreeMembership>
+}
+
+/** herdr's `codex_prompt_ready`: codex's composer is on screen and it is done loading. */
+export function codexPromptReady(screen: string): boolean {
+  const recent = screen.split('\n').slice(-12).join('').replace(/\s+/gu, '')
+  return recent.includes('›AskCodextodoanything') && !recent.includes('model:loading') && !recent.includes('Resumingsession')
+}
+
 interface PaneEntry {
   terminal: string | null
   name: string | null
@@ -209,7 +234,15 @@ interface PaneEntry {
   metadata: Map<string, PaneMetadata>
   tokens: Tokens
   session: AgentSessionInfo | null
-  resumeArgv: string[] | null
+  resume: AgentResumeInfo | null
+  /** The agent last seen live here; its exit is what ends `session` and `resume`. */
+  liveSeen: string | null
+  /**
+   * Read back from the session file and not yet seen running. A restored pane still
+   * carries the label of the agent that ran before the restart, and that label going
+   * away at the first detection poll is not the agent exiting.
+   */
+  restored: boolean
   stateChangeSeq: number
   completionSeq: number | null
   lastStatus: string | null
@@ -262,6 +295,10 @@ export class AgentBook {
   view: AgentView | null = null
   /** Called when a timer (a launch deadline, an expiry) changed something. */
   onWake: (() => void) | null = null
+  /** The live screen of a pane, for codex's prompt-ready signal. Absent means never ready by screen. */
+  screenOf: ((pane: PaneRecord) => string | null) | null = null
+  /** The session id our own hook reported for a pane (`agent.report`), kept on the model. */
+  reportedSessionOf: ((pane: PaneRecord) => string | null) | null = null
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -341,7 +378,7 @@ export class AgentBook {
     if (entry === undefined || entry.terminal !== pane.sessionId) {
       entry = {
         terminal: pane.sessionId, name: null, nameAgent: null, managed: null, metadata: new Map(), tokens: new Tokens(),
-        session: null, resumeArgv: null, stateChangeSeq: entry?.stateChangeSeq ?? 0, completionSeq: null,
+        session: null, resume: null, liveSeen: null, restored: false, stateChangeSeq: entry?.stateChangeSeq ?? 0, completionSeq: null,
         lastStatus: pane.agentStatus ?? null, lastAgent: pane.agent ?? null, revision: 0
       }
       this.panes.set(pane.paneId, entry)
@@ -432,6 +469,8 @@ export class AgentBook {
       for (const meta of entry.metadata.values()) consider(meta.expiresAt)
       const phase = entry.managed?.phase
       if (phase?.kind === 'pending') consider(Math.min(phase.readyAfter ?? phase.deadline, phase.deadline))
+      // Codex is ready on a screen signal, which no model change announces: look again soon.
+      if (entry.managed?.kind === 'codex' && phase !== undefined && phase.kind !== 'active') consider(this.now() + 750)
     }
     for (const tokens of this.workspaces.values()) consider(tokens.nextExpiry())
     if (next === null) return
@@ -480,6 +519,8 @@ export class AgentBook {
         entry.lastAgent = agent
       }
 
+      changed = this.reconcileSession(pane, entry) || changed
+
       if (entry.managed !== null) changed = this.reconcileManaged(pane, entry, now) || changed
       else if (entry.name !== null) {
         // herdr: a name follows the occupant, and goes when that agent exits or is replaced.
@@ -509,6 +550,116 @@ export class AgentBook {
     return { panes, workspaces }
   }
 
+  /**
+   * The session and resume command follow the agent they belong to (herdr's
+   * `TerminalState` on a process exit, and `reconcile_reported_resume`): both go when
+   * that agent exits or another takes the pane. A session our own hook reported
+   * (`agent.report`, `reportedSessionOf`) is adopted under our source id.
+   */
+  private reconcileSession(pane: PaneRecord, entry: PaneEntry): boolean {
+    const current = liveAgent(pane)
+    let changed = false
+    const drop = (agent: string): void => {
+      if (entry.session?.agent === agent) {
+        entry.session = null
+        changed = true
+      }
+      if (entry.resume?.agent === agent) {
+        entry.resume = null
+        changed = true
+      }
+    }
+    if (entry.restored) {
+      // See `restored`: the saved label's process was never here, so nothing exited.
+      if (current === null) {
+        entry.restored = false
+        entry.liveSeen = null
+        return false
+      }
+      if (pane.agentStatus !== 'unknown') entry.restored = false
+    } else if (entry.liveSeen !== null && current !== entry.liveSeen) drop(entry.liveSeen)
+    if (current !== null) {
+      if (entry.session !== null && entry.session.agent !== current) drop(entry.session.agent)
+      if (entry.resume !== null && entry.resume.agent !== current) drop(entry.resume.agent)
+      const reported = this.reportedSessionOf?.(pane) ?? null
+      if (reported !== null && reported.length > 0 && (entry.session === null || entry.session.source === `leap-chorus:${current}`) && entry.session?.value !== reported) {
+        entry.session = { source: `leap-chorus:${current}`, agent: current, kind: 'id', value: reported }
+        changed = true
+      }
+    }
+    if (!entry.restored) entry.liveSeen = current
+    return changed
+  }
+
+  // ---- what survives a restart ------------------------------------------------------
+
+  /** herdr's snapshot capture for the agent fields: panes that have something to save. */
+  serialize(state: SessionStateSnapshot): PersistedAgentBook {
+    const panes: Record<string, PersistedAgentPane> = {}
+    for (const pane of state.panes) {
+      const entry = this.entryFor(pane)
+      if (entry === undefined) continue
+      const saved: PersistedAgentPane = {
+        ...(entry.name === null ? {} : { agentName: entry.name }),
+        ...(entry.managed === null ? {} : { managedAgentKind: entry.managed.kind }),
+        ...(entry.session === null ? {} : { agentSession: entry.session }),
+        ...(entry.resume === null ? {} : { agentResume: entry.resume })
+      }
+      if (Object.keys(saved).length > 0) panes[pane.paneId] = saved
+    }
+    const worktrees: Record<string, WorktreeMembership> = {}
+    for (const workspace of state.workspaces) {
+      const membership = this.worktreeSpaces.get(workspace.workspaceId)
+      if (membership !== undefined) worktrees[workspace.workspaceId] = membership
+    }
+    return { panes, worktrees }
+  }
+
+  /**
+   * Read a saved book back onto the restored panes. Returns what was saved per pane, for
+   * the resume pass: herdr restores a session and a resume command onto the terminal,
+   * and a name only together with the managed launch that resumes it.
+   */
+  restore(raw: unknown, state: SessionStateSnapshot): Map<string, PersistedAgentPane> {
+    const restored = new Map<string, PersistedAgentPane>()
+    if (typeof raw !== 'object' || raw === null) return restored
+    const document = raw as { panes?: unknown; worktrees?: unknown }
+    const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+    if (typeof document.worktrees === 'object' && document.worktrees !== null) {
+      for (const workspace of state.workspaces) {
+        const saved = (document.worktrees as Record<string, unknown>)[workspace.workspaceId] as Partial<WorktreeMembership> | undefined
+        if (saved === undefined || saved === null || !text(saved.repo_key) || !text(saved.repo_name) || !text(saved.repo_root) || !text(saved.checkout_path)) continue
+        this.worktreeSpaces.set(workspace.workspaceId, {
+          repo_key: saved.repo_key, repo_name: saved.repo_name, repo_root: saved.repo_root,
+          checkout_path: saved.checkout_path, is_linked_worktree: saved.is_linked_worktree === true
+        })
+      }
+    }
+    if (typeof document.panes !== 'object' || document.panes === null) return restored
+    for (const pane of state.panes) {
+      const saved = (document.panes as Record<string, unknown>)[pane.paneId] as Record<string, unknown> | undefined
+      if (typeof saved !== 'object' || saved === null) continue
+      const out: PersistedAgentPane = {}
+      if (text(saved['agentName']) && validAgentName(saved['agentName'])) out.agentName = saved['agentName']
+      if (text(saved['managedAgentKind'])) out.managedAgentKind = saved['managedAgentKind']
+      const session = saved['agentSession'] as Partial<AgentSessionInfo> | undefined
+      if (typeof session === 'object' && session !== null && text(session.source) && text(session.agent) && text(session.value) && (session.kind === 'id' || session.kind === 'path')) {
+        out.agentSession = { source: session.source, agent: session.agent, kind: session.kind, value: session.value }
+      }
+      const resume = saved['agentResume'] as Partial<AgentResumeInfo> | undefined
+      if (typeof resume === 'object' && resume !== null && text(resume.source) && text(resume.agent) && Array.isArray(resume.argv) && resume.argv.length > 0 && resume.argv.every((arg) => typeof arg === 'string')) {
+        out.agentResume = { source: resume.source, agent: resume.agent, argv: [...resume.argv] }
+      }
+      if (Object.keys(out).length === 0) continue
+      const entry = this.entry(pane)
+      entry.session = out.agentSession ?? null
+      entry.resume = out.agentResume ?? null
+      entry.restored = true
+      restored.set(pane.paneId, out)
+    }
+    return restored
+  }
+
   /** herdr's `reconcile_managed_agent_at`, over our detection. */
   private reconcileManaged(pane: PaneRecord, entry: PaneEntry, now: number): boolean {
     const managed = entry.managed
@@ -524,7 +675,9 @@ export class AgentBook {
       return true
     }
     if (pane.exited || (known !== null && known !== managed.kind) || (phase.kind === 'pending' && observed && known === null)) return clear()
-    const ready = known === managed.kind && status === 'idle'
+    // herdr: idle, or codex showing its composer while detection still says unknown.
+    const ready = known === managed.kind && (status === 'idle' ||
+      (managed.kind === 'codex' && status === 'unknown' && codexPromptReady(this.screenOf?.(pane) ?? '')))
     if (phase.kind === 'blocked') {
       if (!ready) return false
       entry.managed = { kind: managed.kind, phase: { kind: 'active' } }

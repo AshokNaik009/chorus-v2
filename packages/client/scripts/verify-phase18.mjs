@@ -9,7 +9,7 @@
  */
 
 import { execFile } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -105,6 +105,14 @@ class Daemon {
       } catch {}
     }
     if (remove) rmSync(this.root, { recursive: true, force: true })
+  }
+}
+
+const readdirSyncSafe = (path) => {
+  try {
+    return readdirSync(path)
+  } catch {
+    return []
   }
 }
 
@@ -315,6 +323,91 @@ await check('18-2-background-check', async (note) => {
   await feed.close()
   const ok = quietHits === 0 && quietCodex.source_kind === 'bundled' && reloaded.source_kind === 'remote' && started.source_kind === 'remote'
   return { ok, expect: 'with the key unset the daemon makes no request; a reload that turns update.manifest_check on checks at once and activates the remote manifest; a daemon started with it on checks at startup' }
+})
+
+// ---- slice 3: the agent book survives a restart ---------------------------------------
+
+const git = (cwd, ...args) => new Promise((resolve, reject) => {
+  execFile('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_NAME: 'v', GIT_AUTHOR_EMAIL: 'v@example.invalid', GIT_COMMITTER_NAME: 'v', GIT_COMMITTER_EMAIL: 'v@example.invalid' }
+  }, (error, stdout, stderr) => (error === null ? resolve(stdout) : reject(new Error(stderr))))
+})
+
+await check('18-3-book-survives-restart', async (note) => {
+  let daemon = await Daemon.start({ config: `[worktrees]\ndirectory = "__WT__"\n` })
+  // The worktree directory has to sit outside the repository; patch the placeholder in.
+  writeFileSync(daemon.configPath, readFileSync(daemon.configPath, 'utf8').replace('__WT__', join(daemon.root, 'wt')))
+  await daemon.herdr('server', 'reload-config')
+  const root = daemon.root
+  try {
+    const repo = join(daemon.home, 'repo')
+    mkdirSync(repo)
+    await git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(repo, 'README'), 'demo\n')
+    await git(repo, 'add', '.')
+    await git(repo, 'commit', '-qm', 'init')
+    fakeAgent(daemon, 'claude')
+    await daemon.herdr('workspace', 'create', '--cwd', repo)
+    const created = await daemon.run(['worktree', 'create', '--cwd', repo, '--branch', 'feat'])
+    note(`worktree create --branch feat → exit ${created.code}`)
+    await daemon.herdr('pane', 'run', 'w1:p1', 'claude')
+    await waitUntil(async () => (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane?.agent === 'claude', 8000)
+    // What claude's own hook would send: its state, then its session and resume command.
+    await daemon.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'idle', '--source', 'herdr:claude', '--agent-session-id', 'sess-123', '--', 'claude', '--resume', 'sess-123')
+    const before = (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane ?? {}
+    const spacesBefore = ((await daemon.json('workspace', 'list'))?.result?.workspaces ?? []).map((w) => ({ id: w.workspace_id, worktree: w.worktree?.checkout_path ? 'yes' : 'no', linked: w.worktree?.is_linked_worktree ?? null }))
+    note(`before the restart: pane agent ${JSON.stringify(before.agent)}, agent_session ${JSON.stringify(before.agent_session)}`)
+    note(`before the restart: workspaces ${JSON.stringify(spacesBefore)}`)
+    await daemon.stop({ remove: false })
+    const session = JSON.parse(readFileSync(join(root, 'daemon', readdirSyncSafe(join(root, 'daemon')).find((name) => name.startsWith('session-')) ?? 'session-v1.json'), 'utf8'))
+    note(`--- herdrAgents in the session file ---\n${JSON.stringify(session.herdrAgents, null, 2)}`)
+    daemon = await Daemon.start({ root })
+    // Past two detection polls: the saved label with no process behind it must not end the session.
+    await sleep(2000)
+    const after = (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane ?? {}
+    const spacesAfter = ((await daemon.json('workspace', 'list'))?.result?.workspaces ?? []).map((w) => ({ id: w.workspace_id, worktree: w.worktree?.checkout_path ? 'yes' : 'no', linked: w.worktree?.is_linked_worktree ?? null }))
+    note(`after the restart: pane agent_session ${JSON.stringify(after.agent_session)}`)
+    note(`after the restart: workspaces ${JSON.stringify(spacesAfter)}`)
+    const saved = session.herdrAgents?.panes ?? {}
+    const savedPane = Object.values(saved)[0] ?? {}
+    const ok = created.code === 0 && before.agent_session?.value === 'sess-123' &&
+      savedPane.agentSession?.value === 'sess-123' && JSON.stringify(savedPane.agentResume?.argv) === JSON.stringify(['claude', '--resume', 'sess-123']) &&
+      Object.keys(session.herdrAgents?.worktrees ?? {}).length === 2 &&
+      after.agent_session?.value === 'sess-123' && JSON.stringify(spacesAfter) === JSON.stringify(spacesBefore) && spacesAfter.some((w) => w.linked === true)
+    return { ok, expect: "an agent's reported session and resume command, and both workspaces' worktree membership, are written to the session file and are there again after the daemon restarts" }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+await check('18-3-session-ends-with-agent', async (note) => {
+  const daemon = await Daemon.start()
+  try {
+    fakeAgent(daemon, 'claude')
+    await daemon.herdr('workspace', 'create', '--cwd', daemon.home)
+    await daemon.herdr('pane', 'run', 'w1:p1', 'claude')
+    await waitUntil(async () => (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane?.agent === 'claude', 8000)
+    await daemon.herdr('pane', 'report-agent', 'w1:p1', '--agent', 'claude', '--state', 'idle', '--source', 'herdr:claude', '--agent-session-id', 'sess-456', '--', 'claude', '--resume', 'sess-456')
+    const running = (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane ?? {}
+    note(`while the agent runs: agent_session ${JSON.stringify(running.agent_session)}`)
+    // The user quits the agent: Ctrl+C ends the fake's sleep and the script with it.
+    await daemon.herdr('pane', 'send-keys', 'w1:p1', 'ctrl+c')
+    let gone = {}
+    await waitUntil(async () => {
+      gone = (await daemon.json('pane', 'get', 'w1:p1'))?.result?.pane ?? {}
+      return gone.agent_status === 'done' && gone.agent_session === undefined
+    }, 8000)
+    note(`after the agent exits: agent_status ${JSON.stringify(gone.agent_status)}, agent_session ${JSON.stringify(gone.agent_session)}`)
+    await daemon.stop({ remove: false })
+    const dir = join(daemon.root, 'daemon')
+    const session = JSON.parse(readFileSync(join(dir, readdirSyncSafe(dir).find((name) => name.startsWith('session-')) ?? 'session-v1.json'), 'utf8'))
+    note(`herdrAgents.panes in the session file afterwards: ${JSON.stringify(session.herdrAgents?.panes)}`)
+    const ok = running.agent_session?.value === 'sess-456' && gone.agent_session === undefined && Object.keys(session.herdrAgents?.panes ?? {}).length === 0
+    return { ok, expect: 'when the agent exits its session and resume command are dropped and are not written to the session file, so a restart has nothing to resume' }
+  } finally {
+    await daemon.stop()
+  }
 })
 
 // ---- summary ----------------------------------------------------------------------

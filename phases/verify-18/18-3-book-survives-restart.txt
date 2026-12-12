@@ -1,0 +1,47 @@
+PASS 18-3-book-survives-restart
+expected: an agent's reported session and resume command, and both workspaces' worktree membership, are written to the session file and are there again after the daemon restarts
+
+--- evidence ---
+worktree create --branch feat → exit 0
+before the restart: pane agent "claude", agent_session {"source":"herdr:claude","agent":"claude","kind":"id","value":"sess-123"}
+before the restart: workspaces [{"id":"w1","worktree":"yes","linked":false},{"id":"w2","worktree":"yes","linked":true}]
+--- herdrAgents in the session file ---
+{
+  "panes": {
+    "p-744020e35a": {
+      "agentSession": {
+        "source": "herdr:claude",
+        "agent": "claude",
+        "kind": "id",
+        "value": "sess-123"
+      },
+      "agentResume": {
+        "source": "herdr:claude",
+        "agent": "claude",
+        "argv": [
+          "claude",
+          "--resume",
+          "sess-123"
+        ]
+      }
+    }
+  },
+  "worktrees": {
+    "w-3749a8cbf4": {
+      "repo_key": "<tmp>/v18-XXXXXX/home/repo/.git",
+      "repo_name": "repo",
+      "repo_root": "<tmp>/v18-XXXXXX/home/repo",
+      "checkout_path": "<tmp>/v18-XXXXXX/home/repo",
+      "is_linked_worktree": false
+    },
+    "w-d76359aa0e": {
+      "repo_key": "<tmp>/v18-XXXXXX/home/repo/.git",
+      "repo_name": "repo",
+      "repo_root": "<tmp>/v18-XXXXXX/home/repo",
+      "checkout_path": "<tmp>/v18-XXXXXX/wt/repo/feat",
+      "is_linked_worktree": true
+    }
+  }
+}
+after the restart: pane agent_session {"source":"herdr:claude","agent":"claude","kind":"id","value":"sess-123"}
+after the restart: workspaces [{"id":"w1","worktree":"yes","linked":false},{"id":"w2","worktree":"yes","linked":true}]

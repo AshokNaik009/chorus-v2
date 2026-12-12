@@ -189,6 +189,7 @@ export class SessionRuntime {
     const restored = restoreState(document, base, { bootstrapWhenEmpty: false })
     const persistedIds = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['herdrIds'] : undefined
     const runtime = new SessionRuntime(options, restored.state, restored.repairs, persistedIds)
+    if (typeof document === 'object' && document !== null) runtime.restoredDocument = document as Record<string, unknown>
     for (const pane of restored.panes) {
       const record = restored.state.panes.get(pane.paneId)
       if (record) runtime.spawnFor(record)
@@ -797,6 +798,27 @@ export class SessionRuntime {
   // Persistence
   // -------------------------------------------------------------------------
 
+  /** Sections other subsystems keep in the session file, by name. See `persistedSection`. */
+  private readonly sections = new Map<string, () => unknown>()
+  /** The document this session was restored from, for those subsystems to read once. */
+  private restoredDocument: Record<string, unknown> = {}
+
+  /**
+   * Keep a named section in the session file, beside the model: herdr saves agent names,
+   * sessions and worktree membership in its snapshot, and those live outside `core`
+   * (`herdr-api/agents.ts`). `serialize` is called at every write. Returns what the
+   * restored file held under that name, or undefined.
+   */
+  persistedSection(name: string, serialize: () => unknown): unknown {
+    this.sections.set(name, serialize)
+    return this.restoredDocument[name]
+  }
+
+  /** Something a persisted section holds changed: write the session file soon. */
+  requestPersist(): void {
+    this.schedulePersist()
+  }
+
   private schedulePersist(): void {
     if (this.options.sessionPath === undefined || this.disposed) return
     if (this.persistTimer !== null) return
@@ -820,7 +842,9 @@ export class SessionRuntime {
     if (path === undefined) return
     try {
       // herdr keeps its public numbers in the snapshot; ours ride beside the model's.
-      const body = `${JSON.stringify({ ...serializeState(this.state), herdrIds: this.publicIds.serialize() }, null, 2)}\n`
+      const sections: Record<string, unknown> = {}
+      for (const [name, serialize] of this.sections) sections[name] = serialize()
+      const body = `${JSON.stringify({ ...serializeState(this.state), herdrIds: this.publicIds.serialize(), ...sections }, null, 2)}\n`
       // Sibling, fsync, rename, fsync the directory. The first three were already here;
       // the fsyncs are what stop a power loss from publishing an empty inode where the
       // session file was — atomic for readers is not the same as durable. See

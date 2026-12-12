@@ -62,6 +62,8 @@ export interface HerdrContext extends HerdrHost {
   readonly agents: AgentBook
   /** Something the snapshot diff cannot see changed: send herdr's events for it. */
   notify(change: { panes?: readonly string[]; workspaces?: readonly string[] }): void
+  /** Something the agent book saves with the session changed: write the session file soon. */
+  persist(): void
   /** Send one of herdr's events as is (a handler-owned event: `worktree_created`, …). */
   emit(event: EventEnvelope): void
   /** The hub, for a handler that names the change its own action makes. */

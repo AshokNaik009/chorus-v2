@@ -1,0 +1,7 @@
+PASS 18-3-session-ends-with-agent
+expected: when the agent exits its session and resume command are dropped and are not written to the session file, so a restart has nothing to resume
+
+--- evidence ---
+while the agent runs: agent_session {"source":"herdr:claude","agent":"claude","kind":"id","value":"sess-456"}
+after the agent exits: agent_status "done", agent_session undefined
+herdrAgents.panes in the session file afterwards: {}

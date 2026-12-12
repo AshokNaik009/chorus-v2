@@ -39,12 +39,22 @@ export class HerdrApiServer {
       socketPath,
       agents: this.agents,
       notify: (change) => this.notify(change),
+      persist: () => this.persistBook(),
       emit: (event) => this.hub.push(event),
       events: this.hub
     }
     // Public ids (`w1:p3`) are this session's numbers; see `ids.ts`.
     bindPublicIds(host.model.runtime.publicIds)
     this.streams = new Streams(this.context, this.hub)
+    // herdr saves agent names, sessions, resume commands and worktree membership with
+    // its session; ours ride in the session file as the `herdrAgents` section.
+    const runtime = host.model.runtime
+    const saved = runtime.persistedSection('herdrAgents', () => this.agents.serialize(runtime.snapshot()))
+    this.agents.restore(saved, runtime.snapshot())
+    this.savedBook = JSON.stringify(this.agents.serialize(runtime.snapshot()))
+    // Codex's prompt-ready signal is on its screen (`codexPromptReady`).
+    this.agents.screenOf = (pane) => runtime.detectionInputFor(pane.paneId)?.screen ?? null
+    this.agents.reportedSessionOf = (pane) => runtime.state.panes.get(pane.paneId)?.agentSessionId ?? null
     // The baseline the first change is compared with.
     this.agents.observe(host.model.runtime.snapshot())
     this.hub.observe(this.snapshot())
@@ -57,9 +67,22 @@ export class HerdrApiServer {
     return new Snapshot(this.context.model.runtime.snapshot(), this.agents)
   }
 
+  /** The book's saved part as last written, to ask for a write only when it changes. */
+  private savedBook = ''
+
+  /** Ask for the session file to be written when what the book saves has changed. */
+  private persistBook(): void {
+    const runtime = this.context.model.runtime
+    const next = JSON.stringify(this.agents.serialize(runtime.snapshot()))
+    if (next === this.savedBook) return
+    this.savedBook = next
+    runtime.requestPersist()
+  }
+
   /** The session model changed: derive herdr's events, then re-check the waits. */
   modelChanged(): void {
     const changed = this.agents.observe(this.context.model.runtime.snapshot())
+    this.persistBook()
     const snapshot = this.snapshot()
     this.hub.observe(snapshot, areaOf(this.context.model))
     for (const event of bookEvents(snapshot, changed)) this.hub.push(event)
@@ -68,6 +91,7 @@ export class HerdrApiServer {
 
   /** A change only the agent book holds (a name, metadata, tokens). */
   private notify(change: { panes?: readonly string[]; workspaces?: readonly string[] }): void {
+    this.persistBook()
     for (const event of bookEvents(this.snapshot(), change)) this.hub.push(event)
     this.streams.modelChanged()
   }

@@ -8,17 +8,18 @@
  * unique live agent name. Bare agent kinds (`claude`) and terminal ids are not targets.
  *
  * Divergences, named:
- * - `agent.start` knows the kinds our detector knows (claude, codex, opencode); herdr's
- *   other 21 wait for agent definitions (phase 18) and answer `unsupported_agent_kind`.
+ * - `agent.start` knows herdr's 24 agent kinds (`detect`'s `AGENTS`); anything else
+ *   answers `unsupported_agent_kind`.
  * - Whether an agent still owns the foreground is our detection's verdict (the process
  *   poll), not a fresh foreground-job probe per request.
  * - `screen_detection_skipped` is always false: no integration of ours claims herdr's
  *   full-lifecycle hook authority.
- * - `resume_argv` is validated and kept, but a daemon restart does not resume agents.
+ * - `resume_argv` is validated, kept with the session file, and run when a restored
+ *   pane resumes its agent (`agent-resume.ts`).
  * - The agent view is kept and answered as herdr answers it; the TUI's sidebar does
  *   not apply it yet.
  */
-import { AGENTS, detectionInput, explain, identifyAgent } from '@leap-chorus/detect'
+import { AGENTS, detectionInput, explain, identifyAgent, loadStatus } from '@leap-chorus/detect'
 import { LEGACY_PROTOCOL } from '@leap-chorus/input'
 import type { PaneRecord } from '@leap-chorus/protocol'
 import * as model from '../rpc/session-model.js'
@@ -230,18 +231,20 @@ export async function agentExplain(context: HerdrContext, params: Params): Promi
     }
   }
   const explained = explain(loaded.compiled, detectionInput({ screen: input.screen, oscTitle: input.oscTitle ?? '', oscProgress: input.oscProgress ?? '' }))
+  const remoteRoot = context.model.runtime.detector.registry.remoteStateRoot
+  const remote = remoteRoot === null ? undefined : loadStatus(remoteRoot).agents[label]
   const rules = new Map(loaded.compiled.manifest.rules.map((rule) => [rule.id, rule]))
   return {
     type: 'agent_explain',
     explain: {
       agent: label,
       state: explained.state,
-      manifest_source: loaded.source === 'bundled' ? 'bundled' : loaded.path,
+      manifest_source: loaded.source === 'bundled' ? 'bundled' : loaded.source === 'remote' ? `remote:${loaded.path ?? ''}` : loaded.path,
       manifest_version: explained.manifestVersion,
-      cached_remote_version: null,
-      local_override_shadowing_remote: false,
-      remote_update_status: null,
-      remote_update_error: null,
+      cached_remote_version: loaded.cachedRemoteVersion,
+      local_override_shadowing_remote: loaded.localOverrideShadowingRemote,
+      remote_update_status: remote?.lastResult ?? null,
+      remote_update_error: remote?.lastError ?? null,
       matched_rule: explained.matchedRule === null ? null : { ...explained.matchedRule, state: rules.get(explained.matchedRule.id)?.state ?? explained.state },
       visible_idle: explained.visibleIdle,
       visible_blocker: explained.visibleBlocker,
@@ -564,7 +567,7 @@ function sessionRef(params: Params, source: string, agent: string): AgentSession
 const REPORT_STATES = ['idle', 'working', 'blocked', 'unknown'] as const
 
 /** Keep the reported session and resume command; `resume_not_accepted` unless the source holds the pane. */
-function recordSession(context: HerdrContext, pane: PaneRecord, source: string, session: AgentSessionInfo | null, resume: string[] | null): void {
+function recordSession(context: HerdrContext, pane: PaneRecord, source: string, agent: string, session: AgentSessionInfo | null, resume: string[] | null): void {
   if (resume !== null && context.model.runtime.hookReportFor(pane.paneId)?.source !== source) {
     throw new RequestError('resume_not_accepted', 'resume_argv requires the reporter to hold the pane; report its state with pane.report_agent first')
   }
@@ -575,7 +578,9 @@ function recordSession(context: HerdrContext, pane: PaneRecord, source: string, 
     entry.session = session
     changed = true
   }
-  if (resume !== null) entry.resumeArgv = resume
+  if (resume !== null) entry.resume = { source, agent, argv: resume }
+  // Saved with the session file either way; the API's view changes only with the session.
+  context.persist()
   if (changed) {
     entry.revision += 1
     context.notify({ panes: [pane.paneId] })
@@ -601,7 +606,7 @@ export function paneReportAgent(context: HerdrContext, params: Params): Result {
     ...(session?.kind === 'id' ? { agentSessionId: session.value } : {})
   })
   // A stale report is accepted by the API and ignored by the pane, as herdr does.
-  if (accepted) recordSession(context, pane, source, session, resume)
+  if (accepted) recordSession(context, pane, source, agent, session, resume)
   return { type: 'ok' }
 }
 
@@ -621,7 +626,7 @@ export function paneReportAgentSession(context: HerdrContext, params: Params): R
   if (session?.kind === 'id' && (pane.agent ?? null) === agent) {
     context.model.runtime.noteAgentReport({ paneId: pane.paneId, agent, state: undefined, source, agentSessionId: session.value, ...(seq === undefined ? {} : { seq }) })
   }
-  recordSession(context, pane, source, session, resume)
+  recordSession(context, pane, source, agent, session, resume)
   return { type: 'ok' }
 }
 
