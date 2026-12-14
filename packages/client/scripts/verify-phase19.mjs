@@ -7,7 +7,7 @@
  *   pnpm build && node packages/client/scripts/verify-phase19.mjs [check-prefix…]
  */
 
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Daemon, createDriver, readdirSyncSafe, sleep, waitUntil } from './verify-lib.mjs'
 
@@ -64,7 +64,8 @@ await check('19-1-agents-resume-on-restart', async (note) => {
     // Pane 2: a codex whose hook reported only its session id.
     await runAgent(daemon, second, 'codex')
     await daemon.herdr('pane', 'report-agent-session', second, '--agent', 'codex', '--source', 'herdr:codex', '--agent-session-id', 'thread-B')
-    // Pane 3: a plain shell.
+    // Pane 3: a plain shell. (Both fakes have logged their first launch before we look.)
+    await waitUntil(() => launches(daemon).length >= 2, 6000)
     const before = launches(daemon)
     note(`before the restart: launches ${JSON.stringify(before.map((l) => `${l.name} ${l.args}`.trim()))}`)
     note(`before the restart: ${second} agent_session ${JSON.stringify((await paneOf(daemon, second)).agent_session)}`)
@@ -116,6 +117,7 @@ await check('19-1-resume-off-and-dedupe', async (note) => {
       await runAgent(daemon, pane, 'claude')
       await daemon.herdr('pane', 'report-agent-session', pane, '--agent', 'claude', '--source', 'herdr:claude', '--agent-session-id', 'sess-D')
     }
+    await waitUntil(() => launches(daemon).length >= 2, 6000)
     const before = launches(daemon).length
     await daemon.stop({ remove: false })
 
@@ -144,6 +146,84 @@ await check('19-1-resume-off-and-dedupe', async (note) => {
     note(`w1:p1 agent ${JSON.stringify(first.agent)} (status ${first.agent_status}); ${second} agent_status ${JSON.stringify(other.agent_status)}, agent_session ${JSON.stringify(other.agent_session)}`)
     const ok = off.length === 0 && kept === 2 && on.length === 1 && on[0].name === 'claude' && on[0].args === '--resume sess-D' && other.agent_session === undefined
     return { ok, expect: 'with resume_agents_on_restore = false a restart types nothing and keeps the saved sessions; with it on, a session two panes both reported is resumed in the first pane only' }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+// ---- slice 2: pane history (experimental.pane_history) ---------------------------------
+
+const read = async (daemon, pane) => await daemon.herdr('pane', 'read', pane, '--source', 'recent', '--lines', '400')
+const historyPath = (daemon) => join(daemon.root, 'daemon', 'session-history.json')
+
+await check('19-2-pane-history-restored', async (note) => {
+  let daemon = await Daemon.start({ config: '[experimental]\npane_history = true\n' })
+  const root = daemon.root
+  try {
+    loggingAgent(daemon, 'claude')
+    await daemon.herdr('workspace', 'create', '--cwd', daemon.home)
+    const second = (await daemon.json('pane', 'split', '--direction', 'right'))?.result?.pane?.pane_id
+    await sleep(600)
+    // Pane 1: a shell with coloured output and more lines than a screen holds.
+    await daemon.herdr('pane', 'run', 'w1:p1', "printf '\\033[31mred-before-restart\\033[0m\\n'; seq 1 80")
+    // Pane 2: an agent with a session, which resumes itself.
+    await daemon.herdr('pane', 'run', second, 'echo agent-pane-before-restart')
+    await runAgent(daemon, second, 'claude')
+    await daemon.herdr('pane', 'report-agent-session', second, '--agent', 'claude', '--source', 'herdr:claude', '--agent-session-id', 'sess-H')
+    await waitUntil(async () => (await read(daemon, 'w1:p1')).includes('\n80'), 6000)
+    await daemon.stop({ remove: false })
+
+    const file = existsSync(historyPath(daemon)) ? readFileSync(historyPath(daemon), 'utf8') : ''
+    const mode = existsSync(historyPath(daemon)) ? (statSync(historyPath(daemon)).mode & 0o777).toString(8) : 'missing'
+    const saved = file.length > 0 ? JSON.parse(file) : { panes: {} }
+    const shellHistory = Object.values(saved.panes).find((pane) => pane.ansi.includes('red-before-restart'))
+    note(`session-history.json after the daemon stopped: mode ${mode}, ${Object.keys(saved.panes).length} panes`)
+    note(`the shell pane's saved history: ${shellHistory?.lines} lines; the red line as saved: ${JSON.stringify(shellHistory?.ansi.split('\n').find((line) => line.includes('\x1b[0;31;49mred-before-restart')))}`)
+
+    daemon = await Daemon.start({ root })
+    await sleep(2500)
+    const shell = await read(daemon, 'w1:p1')
+    const agent = await read(daemon, second)
+    const shellLines = shell.split('\n')
+    note(`after the restart, pane w1:p1 holds ${shellLines.length} lines; it contains 'red-before-restart': ${shell.includes('red-before-restart')}, the line '1': ${shellLines.includes('1')}, the line '80': ${shellLines.includes('80')}`)
+    note(`--- the end of pane w1:p1 after the restart ---\n${shellLines.slice(-6).join('\n')}`)
+    note(`the agent pane after the restart contains its old output: ${agent.includes('agent-pane-before-restart')}; it shows the resume: ${agent.includes('--resume sess-H')}`)
+    const ok = mode === '600' && Object.keys(saved.panes).length === 2 && /\x1b\[0;31;49mred-before-restart\x1b\[0m/u.test(shellHistory?.ansi ?? '') &&
+      shell.includes('red-before-restart') && shellLines.includes('1') && shellLines.includes('80') && /\$\s*$/u.test(shell.trimEnd()) &&
+      !agent.includes('agent-pane-before-restart') && agent.includes('--resume sess-H')
+    return { ok, expect: "with experimental.pane_history on, a restart brings a shell pane's earlier screen back (all 80 lines, the red line saved as red) above its new prompt, in a private file; the pane whose agent resumes gets no replayed history" }
+  } finally {
+    await daemon.stop()
+  }
+})
+
+await check('19-2-pane-history-off', async (note) => {
+  let daemon = await Daemon.start({ config: '[experimental]\npane_history = true\n' })
+  const root = daemon.root
+  try {
+    await daemon.herdr('workspace', 'create', '--cwd', daemon.home)
+    await sleep(500)
+    await daemon.herdr('pane', 'run', 'w1:p1', 'echo kept-until-turned-off')
+    await sleep(500)
+    await daemon.stop({ remove: false })
+    const written = existsSync(historyPath(daemon))
+    // Turned off: the next daemon neither replays the file nor keeps it.
+    writeFileSync(daemon.configPath, readFileSync(daemon.configPath, 'utf8').replace('pane_history = true', 'pane_history = false'))
+    daemon = await Daemon.start({ root })
+    await sleep(1500)
+    const text = await read(daemon, 'w1:p1')
+    await daemon.stop({ remove: false })
+    const removed = !existsSync(historyPath(daemon))
+    note(`written while on: ${written}; with pane_history = false the restored pane shows the old output: ${text.includes('kept-until-turned-off')}; the file is gone after that daemon stops: ${removed}`)
+    // Never on (the default): no file is ever written.
+    const plain = await Daemon.start()
+    await plain.herdr('workspace', 'create', '--cwd', plain.home)
+    await sleep(500)
+    await plain.stop({ remove: false })
+    const never = !existsSync(historyPath(plain))
+    note(`default config (pane_history unset): no session-history.json is written: ${never}`)
+    await plain.stop()
+    return { ok: written && !text.includes('kept-until-turned-off') && removed && never, expect: 'turning experimental.pane_history off stops the replay and removes the saved file; by default no history file is written at all' }
   } finally {
     await daemon.stop()
   }

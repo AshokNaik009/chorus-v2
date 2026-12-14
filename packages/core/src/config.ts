@@ -826,7 +826,7 @@ const FIELDS: readonly FieldSpec[] = [
   f('advanced.scrollback_limit_bytes', I(0, Number.MAX_SAFE_INTEGER), ['scrollbackLimitBytes'], { aliases: ['advanced.scrollback_lines'] }),
   f('experimental.allow_nested', B, ['experimental', 'allowNested']),
   f('experimental.kitty_graphics', OB, ['experimental', 'kittyGraphics'], { parsed: 'excluded: kitty graphics' }),
-  f('experimental.pane_history', B, ['experimental', 'paneHistory'], { parsed: 'phase 19: no session-history.json yet' }),
+  f('experimental.pane_history', B, ['experimental', 'paneHistory']),
   f('experimental.reveal_hidden_cursor_for_cjk_ime', B, ['experimental', 'revealHiddenCursorForCjkIme']),
   f('experimental.cjk_ime_agents', { kind: 'strings' }, ['experimental', 'cjkImeAgents']),
   f('experimental.cjk_ime_cursor_shape', E(['block', 'steady_block', 'underline', 'steady_underline', 'bar', 'steady_bar']), ['experimental', 'cjkImeCursorShape']),

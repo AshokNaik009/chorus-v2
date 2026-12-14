@@ -19,6 +19,7 @@ import {
   ATTR_STRIKETHROUGH,
   ATTR_UNDERLINE,
   COLOR_DEFAULT,
+  COLOR_RGB_FLAG,
   rgbColor,
   type SnapshotBufferKind,
   type SnapshotColor,
@@ -222,4 +223,66 @@ export function snapshotToText(snapshot: TerminalSnapshot, options: { trimRight?
     return trimRight ? text.replace(/\s+$/u, '') : text
   })
   return lines.join('\n')
+}
+
+/** SGR parameters for one colour. `base` is 30 for foreground, 40 for background. */
+function sgrColor(color: SnapshotColor, base: 30 | 40): string {
+  if (color === COLOR_DEFAULT) return String(base + 9)
+  if (color >= COLOR_RGB_FLAG) return `${base + 8};2;${(color >> 16) & 0xff};${(color >> 8) & 0xff};${color & 0xff}`
+  if (color < 8) return String(base + color)
+  if (color < 16) return String(base + 60 + (color - 8))
+  return `${base + 8};5;${color}`
+}
+
+const SGR_ATTRS: readonly (readonly [number, number])[] = [
+  [ATTR_BOLD, 1], [ATTR_DIM, 2], [ATTR_ITALIC, 3], [ATTR_UNDERLINE, 4], [ATTR_BLINK, 5], [ATTR_INVERSE, 7], [ATTR_INVISIBLE, 8], [ATTR_STRIKETHROUGH, 9]
+]
+
+/**
+ * A buffer's content as ANSI text: scrollback first, then the screen, colours and
+ * attributes as SGR, one logical line per entry (a row xterm wrapped is joined to the
+ * row before it, so the text re-wraps at whatever width it is replayed into). Trailing
+ * blank lines are dropped.
+ *
+ * herdr's `snapshot_history` for `experimental.pane_history`: what a restored pane is
+ * seeded with.
+ */
+export function bufferAnsiLines(term: Terminal, selector: SnapshotBufferSelector = 'normal'): string[] {
+  const buffer = selectBuffer(term, selector)
+  const cols = term.cols
+  const total = buffer.baseY + term.rows
+  const out: string[] = []
+  let scratch: IBufferCell | undefined
+  const probe = buffer.getLine(0)?.getCell(0)
+  if (probe) scratch = probe
+  for (let y = 0; y < total; y++) {
+    const row = captureRow(buffer, y, cols, scratch)
+    // Trailing default-style blanks are a row's padding, not its content.
+    const runs = [...row.runs]
+    const last = runs[runs.length - 1]
+    if (last !== undefined && last.fg === COLOR_DEFAULT && last.bg === COLOR_DEFAULT && last.attrs === 0) {
+      const trimmed = last.text.replace(/ +$/u, '')
+      if (trimmed.length === 0) runs.pop()
+      else runs[runs.length - 1] = { ...last, text: trimmed }
+    }
+    let text = ''
+    let styled = false
+    for (const run of runs) {
+      const plain = run.fg === COLOR_DEFAULT && run.bg === COLOR_DEFAULT && run.attrs === 0
+      if (plain) {
+        if (styled) text += '\x1b[0m'
+        styled = false
+      } else {
+        const attrs = SGR_ATTRS.filter(([flag]) => (run.attrs & flag) !== 0).map(([, code]) => String(code))
+        text += `\x1b[0;${[...attrs, sgrColor(run.fg, 30), sgrColor(run.bg, 40)].join(';')}m`
+        styled = true
+      }
+      text += run.text
+    }
+    if (styled) text += '\x1b[0m'
+    if (buffer.getLine(y)?.isWrapped === true && out.length > 0) out[out.length - 1] += text
+    else out.push(text)
+  }
+  while (out.length > 0 && (out[out.length - 1] as string).length === 0) out.pop()
+  return out
 }

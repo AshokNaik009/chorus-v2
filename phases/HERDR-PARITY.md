@@ -16,8 +16,8 @@ remote (phase 6) and the mobile layout.
 | Socket API methods | 100 | 100 | 100% | 2 | 0 |
 | Subscription events | 25 | 26 | 96% | 0 | 0 |
 | CLI leaf commands | 96 | 96 | 100% | 6 | 0 |
-| Config keys | 177 | 205 | 86% | 6 | 28 |
-| **All** | **398** | **427** | **93%** | | |
+| Config keys | 178 | 205 | 87% | 6 | 27 |
+| **All** | **399** | **427** | **93%** | | |
 
 *Parsed only* counts herdr keys herdr-ts reads and validates but that have no effect
 yet (the note says why, or which phase brings it). They are in the denominator and not
@@ -492,7 +492,7 @@ load as aliases of the herdr key they match (noted on its row).
 | Advanced | `advanced.scrollback_limit_bytes` | **done** | alias: `advanced.scrollback_lines` |
 | Experimental | `experimental.allow_nested` | **done** |  |
 | Experimental | `experimental.kitty_graphics` | excluded | kitty graphics |
-| Experimental | `experimental.pane_history` | parsed | phase 19: no session-history.json yet |
+| Experimental | `experimental.pane_history` | **done** |  |
 | Experimental | `experimental.reveal_hidden_cursor_for_cjk_ime` | **done** |  |
 | Experimental | `experimental.cjk_ime_agents` | **done** |  |
 | Experimental | `experimental.cjk_ime_cursor_shape` | **done** |  |

@@ -20,8 +20,8 @@
  */
 
 import { randomBytes } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import {
   AppState,
   RandomIds,
@@ -71,6 +71,12 @@ export const DETECT_INTERVAL_MS = 750
 
 export const SESSION_FILE_NAME = 'session-v1.json'
 
+/** herdr's `session-history.json`: pane screen history, kept apart from the session file. */
+export const HISTORY_FILE_NAME = 'session-history.json'
+
+/** Capturing every pane's scrollback is not free: at most this often, and at shutdown. */
+export const HISTORY_MIN_INTERVAL_MS = 5_000
+
 export interface RuntimeOptions {
   readonly sessions: SessionManager
   /** Where the session file lives. Absent means nothing is persisted. */
@@ -115,6 +121,16 @@ export interface RuntimeOptions {
   /** The config file a theme choice is written back to. Absent means none is. */
   readonly configPath?: string
   readonly claudeMods?: ClaudeMods
+  /**
+   * herdr's `experimental.pane_history`: save each pane's screen history beside the
+   * session file and seed a restored pane's terminal with it. `skip` answers whether a
+   * restored pane's agent is about to resume its own conversation there, in which case
+   * herdr replays no history into it.
+   */
+  readonly paneHistory?: {
+    enabled(): boolean
+    skip?(paneId: string, cwd: string, document: Readonly<Record<string, unknown>>): boolean
+  }
 }
 
 export function sessionFilePath(daemonDir: string): string {
@@ -190,9 +206,12 @@ export class SessionRuntime {
     const persistedIds = typeof document === 'object' && document !== null ? (document as Record<string, unknown>)['herdrIds'] : undefined
     const runtime = new SessionRuntime(options, restored.state, restored.repairs, persistedIds)
     if (typeof document === 'object' && document !== null) runtime.restoredDocument = document as Record<string, unknown>
+    const history = runtime.readHistory()
     for (const pane of restored.panes) {
       const record = restored.state.panes.get(pane.paneId)
-      if (record) runtime.spawnFor(record)
+      if (!record) continue
+      runtime.spawnFor(record)
+      runtime.seedHistory(record, history[record.id])
     }
     runtime.schedulePersist()
     return runtime
@@ -836,8 +855,62 @@ export class SessionRuntime {
     this.persistTimer = timer
   }
 
+  // ---- pane history (herdr's `experimental.pane_history`) -----------------------------
+
+  private get historyPath(): string | null {
+    return this.options.sessionPath === undefined ? null : join(dirname(this.options.sessionPath), HISTORY_FILE_NAME)
+  }
+  private lastHistoryAt = 0
+
+  /** The saved history per pane id, or nothing when the key is off or the file is unusable. */
+  private readHistory(): Record<string, { ansi: string }> {
+    const path = this.historyPath
+    if (path === null || this.options.paneHistory?.enabled() !== true) return {}
+    const document = readDocument(path) as { panes?: unknown } | null
+    if (document === null || typeof document.panes !== 'object' || document.panes === null) return {}
+    const out: Record<string, { ansi: string }> = {}
+    for (const [paneId, saved] of Object.entries(document.panes as Record<string, unknown>)) {
+      const ansi = (saved as { ansi?: unknown } | null)?.ansi
+      if (typeof ansi === 'string' && ansi.length > 0) out[paneId] = { ansi }
+    }
+    return out
+  }
+
+  /**
+   * Put a restored pane's saved screen back before its new shell prints anything
+   * (herdr's `spawn_with_initial_history`). Not where the pane's agent is about to
+   * resume: its own resume brings the conversation back.
+   */
+  private seedHistory(pane: Pane, saved: { ansi: string } | undefined): void {
+    if (saved === undefined || pane.sessionId === null) return
+    if (this.options.paneHistory?.skip?.(pane.id, pane.cwd, this.restoredDocument) === true) return
+    void this.sessions.get(pane.sessionId)?.emulator.writeText(`${saved.ansi.replace(/\n/gu, '\r\n')}\x1b[0m\r\n`)
+  }
+
+  /** Write `session-history.json`, or remove it once the key is off. */
+  private persistHistory(force: boolean): void {
+    const path = this.historyPath
+    if (path === null) return
+    if (this.options.paneHistory?.enabled() !== true) {
+      // herdr drops the saved history when the key is turned off.
+      if (this.lastHistoryAt !== -1 && existsSync(path)) rmSync(path, { force: true })
+      this.lastHistoryAt = -1
+      return
+    }
+    const now = Date.now()
+    if (!force && this.lastHistoryAt > 0 && now - this.lastHistoryAt < HISTORY_MIN_INTERVAL_MS) return
+    this.lastHistoryAt = now
+    const panes: Record<string, { ansi: string; lines: number }> = {}
+    for (const pane of this.state.panes.values()) {
+      const lines = pane.sessionId === null ? undefined : this.sessions.get(pane.sessionId)?.emulator.ansiLines('normal')
+      if (lines !== undefined && lines.length > 0) panes[pane.id] = { ansi: lines.join('\n'), lines: lines.length }
+    }
+    // Screen history can hold anything a terminal showed: private, like the session file.
+    writeFileDurable(path, `${JSON.stringify({ version: 1, panes })}\n`, { mode: 0o600, dirMode: 0o700 })
+  }
+
   /** Write the session file immediately. Used on shutdown and by tests. */
-  persistNow(): void {
+  persistNow(force = false): void {
     const path = this.options.sessionPath
     if (path === undefined) return
     try {
@@ -853,6 +926,11 @@ export class SessionRuntime {
     } catch {
       // Losing the session file costs the next restore, not this session.
     }
+    try {
+      this.persistHistory(force)
+    } catch {
+      // History is a convenience; the session file above is what a restore needs.
+    }
   }
 
   dispose(): void {
@@ -866,7 +944,7 @@ export class SessionRuntime {
       clearTimeout(this.persistTimer)
       this.persistTimer = null
     }
-    this.persistNow()
+    this.persistNow(true)
     this.disposed = true
   }
 }

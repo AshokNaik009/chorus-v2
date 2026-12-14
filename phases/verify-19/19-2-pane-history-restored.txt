@@ -1,0 +1,15 @@
+PASS 19-2-pane-history-restored
+expected: with experimental.pane_history on, a restart brings a shell pane's earlier screen back (all 80 lines, the red line saved as red) above its new prompt, in a private file; the pane whose agent resumes gets no replayed history
+
+--- evidence ---
+session-history.json after the daemon stopped: mode 600, 2 panes
+the shell pane's saved history: 83 lines; the red line as saved: "\u001b[0;31;49mred-before-restart\u001b[0m"
+after the restart, pane w1:p1 holds 84 lines; it contains 'red-before-restart': true, the line '1': true, the line '80': true
+--- the end of pane w1:p1 after the restart ---
+77
+78
+79
+80
+$
+$
+the agent pane after the restart contains its old output: false; it shows the resume: true

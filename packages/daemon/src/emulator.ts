@@ -19,7 +19,7 @@
 import xterm from '@xterm/headless'
 import { KeyboardProtocolState } from '@leap-chorus/input'
 import type { SnapshotKeyboard, SnapshotMouseTracking, TerminalSnapshot } from '@leap-chorus/protocol'
-import { bufferTextLines, captureSnapshot, type SnapshotBufferSelector } from './snapshot.js'
+import { bufferAnsiLines, bufferTextLines, captureSnapshot, type SnapshotBufferSelector } from './snapshot.js'
 
 /** xterm reports mouse tracking as its own enum; map it to the wire vocabulary. */
 function mouseTrackingOf(mode: string): SnapshotMouseTracking {
@@ -270,6 +270,11 @@ export class PaneEmulator {
    */
   textLines(buffer: SnapshotBufferSelector = 'active'): string[] {
     return bufferTextLines(this.terminal, buffer)
+  }
+
+  /** The normal buffer as ANSI text, scrollback included; see `bufferAnsiLines`. */
+  ansiLines(buffer: SnapshotBufferSelector = 'normal'): string[] {
+    return bufferAnsiLines(this.terminal, buffer)
   }
 
   /** Lines held above the screen. `pane.scroll` clamps against this. */

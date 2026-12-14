@@ -1,0 +1,6 @@
+PASS 19-2-pane-history-off
+expected: turning experimental.pane_history off stops the replay and removes the saved file; by default no history file is written at all
+
+--- evidence ---
+written while on: true; with pane_history = false the restored pane shows the old output: false; the file is gone after that daemon stops: true
+default config (pane_history unset): no session-history.json is written: true

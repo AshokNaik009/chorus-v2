@@ -7,7 +7,7 @@ before the restart: launches ["claude","codex"]
 before the restart: w1:p2 agent_session {"source":"herdr:codex","agent":"codex","kind":"id","value":"thread-B"}
 --- herdrAgents in the session file ---
 {
-  "p-730f625a8c": {
+  "p-9fc0077832": {
     "agentName": "reviewer",
     "managedAgentKind": "claude",
     "agentSession": {
@@ -28,7 +28,7 @@ before the restart: w1:p2 agent_session {"source":"herdr:codex","agent":"codex",
       ]
     }
   },
-  "p-580b0120dc": {
+  "p-c9415ccb5c": {
     "agentSession": {
       "source": "herdr:codex",
       "agent": "codex",

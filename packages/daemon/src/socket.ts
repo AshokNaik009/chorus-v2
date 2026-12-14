@@ -60,6 +60,7 @@ import { RequestError as ModelRequestError, type Params } from './rpc/params.js'
 import { acquireInstanceLock, type InstanceLock } from './lock.js'
 import { assertSocketPathFits, herdrSocketPath, type DaemonPaths } from './paths.js'
 import { HerdrApiServer } from './herdr-api/server.js'
+import { savedPaneResumes } from './herdr-api/agent-resume.js'
 import { CustomCommandRegistry } from './herdr-api/custom-commands.js'
 import { ensurePrivateDirectory } from './lock.js'
 import { SessionManager } from './sessions.js'
@@ -233,6 +234,11 @@ export class DaemonServer {
       // The cached remote manifests (`update.manifest_check`) live under the data root.
       detector: options.detector ?? new AgentDetector({ registry: new ManifestRegistry({ remoteStateRoot: agentDetectionStateRoot(paths.dataRoot) }) }),
       ...detectIntervalOption(options),
+      paneHistory: {
+        enabled: () => this.config.config.experimental.paneHistory,
+        // herdr: a pane whose agent resumes its own conversation gets no replayed history.
+        skip: (paneId, cwd, document) => this.config.config.session.resumeAgentsOnRestore && savedPaneResumes(document['herdrAgents'], paneId, cwd)
+      },
       onChange: (revision) => {
         this.broadcastAll({ type: 'event', event: 'state.changed', revision })
         this.herdrApi?.modelChanged()
