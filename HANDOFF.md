@@ -1,24 +1,22 @@
 # Handoff — end of Phase 12
 
-## Latest follow-up — phases 14–18, herdr parity (2026-12-12)
+## Latest follow-up — phases 14–19, herdr parity (2026-12-12)
 
 From phase 14 the port target is herdr itself and the measure is generated:
 `phases/HERDR-PARITY.md` (`node scripts/herdr-parity.mjs`). Each phase has its own
 document with what was built, how it was verified and what diverges:
 `phases/PHASE-14.md` (measure), `PHASE-15.md` (herdr's socket and CLI), `PHASE-16.md`
 (config keys and keymap), `PHASE-17.md` (modes, overlays, selection, popups),
-`PHASE-18.md` (agents).
+`PHASE-18.md` (agents), `PHASE-19.md` (session restore).
 
-**Phases 17 and 18 are complete**: 396/427 (methods 100/100, events 25/26, CLI 96/96,
-config 175/205). Phase 17 is `PHASE-17.md` (modes, overlays, selection, popups);
-phase 18 is `PHASE-18.md` (herdr's 24 agents, the remote manifest feed, the agent book
-surviving a restart, integrations for all 17 targets). The config rows still
-parsed-only are named in `PHASE-18.md` with their owners; four belong to phases 19
-and 21.
+**Phases 17, 18 and 19 are complete**: 399/427 (methods 100/100, events 25/26, CLI
+96/96, config 178/205). Phase 17 is `PHASE-17.md` (modes, overlays, selection,
+popups); phase 18 is `PHASE-18.md` (herdr's 24 agents, the remote manifest feed, the
+agent book surviving a restart, integrations for all 17 targets); phase 19 is
+`PHASE-19.md` (agents resume in their restored panes, pane screen history).
 
-**Phases 19, 20 and 21 are not started.** `phases/NEXT-SESSION.md` says what each
-needs, what groundwork is in the working tree, and one default (`[update]` background
-checks off) that needs the user's confirmation.
+**Phases 20 and 21 are not started.** `phases/NEXT-SESSION.md` says what each needs,
+and one default (`[update]` background checks off) still needs the user's confirmation.
 
 ## Latest follow-up — workspace-local Claude mods (2026-11-01)
 
